@@ -15,7 +15,9 @@ Its first number has to match your .NET version, for example `--version "10.*"` 
 Add the job table to the model of your context, and register the store:
 
 ```csharp
+using JobManagement.DependencyInjection;
 using JobManagement.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 
 public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
 {
@@ -78,6 +80,7 @@ Finished jobs stay in the table. They do not slow down the workers, but they tak
 
 ```csharp
 using JobManagement;
+using JobManagement.DependencyInjection;
 using JobManagement.Domain.Enums;
 using JobManagement.Domain.Models;
 using JobManagement.EntityFrameworkCore;
