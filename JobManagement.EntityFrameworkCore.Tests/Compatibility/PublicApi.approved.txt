@@ -1,0 +1,29 @@
+namespace JobManagement.EntityFrameworkCore
+{
+    public sealed class JobRecord
+    {
+        public string? CorrelationId { get; }
+        public System.DateTimeOffset CreatedAtUtc { get; }
+        public string Document { get; }
+        public System.Guid Id { get; }
+        public System.DateTimeOffset? LeaseExpiresAtUtc { get; }
+        public string? LeaseOwner { get; }
+        public System.Guid? LeaseToken { get; }
+        public JobManagement.Domain.Enums.JobPriority Priority { get; }
+        public System.DateTimeOffset? ReadyAtUtc { get; }
+        public JobManagement.Domain.Enums.JobStatus Status { get; }
+        public string? Tags { get; }
+        public string Type { get; }
+        public System.DateTimeOffset UpdatedAtUtc { get; }
+        public int Version { get; }
+    }
+    public static class ModelBuilderExtensions
+    {
+        public static Microsoft.EntityFrameworkCore.ModelBuilder AddJobManagement(this Microsoft.EntityFrameworkCore.ModelBuilder modelBuilder, string tableName = "BackgroundJobs", string? schema = null) { }
+    }
+    public static class ServiceCollectionExtensions
+    {
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddEntityFrameworkCoreJobStore<TContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+            where TContext : Microsoft.EntityFrameworkCore.DbContext { }
+    }
+}

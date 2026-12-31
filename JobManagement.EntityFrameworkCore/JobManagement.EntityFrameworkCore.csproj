@@ -1,0 +1,60 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+    <!-- Older SDKs cannot build net11.0. The package is always built with the .NET 11 SDK, see EnsureAllFrameworks. -->
+    <TargetFrameworks Condition="$([MSBuild]::VersionGreaterThanOrEquals($(NETCoreSdkVersion), 11.0))">$(TargetFrameworks);net11.0</TargetFrameworks>
+    <LangVersion>14.0</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <NoWarn>$(NoWarn);SA1611;SA1629;1570;1572;1573;1591</NoWarn>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <!-- The package version comes from version.json plus the git history, so it always equals that of JobManagement. -->
+  <PropertyGroup>
+    <PackageId>JobManagement.EntityFrameworkCore</PackageId>
+    <Title>JobManagement.EntityFrameworkCore</Title>
+    <Authors>Erfan Alikhani</Authors>
+    <Copyright>Copyright (c) 2026 Erfan Alikhani</Copyright>
+    <Description>Durable job store for JobManagement on Entity Framework Core. Keeps background jobs in your PostgreSQL or SQL Server database, next to your own tables, and lets any number of worker processes share them safely.</Description>
+    <PackageTags>background-jobs jobs job-queue job-scheduler background-worker task-queue entity-framework-core efcore postgresql sqlserver persistence durable</PackageTags>
+    <PackageProjectUrl>https://github.com/erfan-alk82/JobManagement</PackageProjectUrl>
+    <PackageReleaseNotes>https://github.com/erfan-alk82/JobManagement/releases</PackageReleaseNotes>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageReadmeFile>PACKAGE.md</PackageReadmeFile>
+    <PackageIcon>icon.png</PackageIcon>
+    <RepositoryUrl>https://github.com/erfan-alk82/JobManagement</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <!-- Set PackageValidationBaselineVersion to the first published version once it is on nuget.org. -->
+    <EnablePackageValidation>true</EnablePackageValidation>
+    <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="PACKAGE.md" Pack="true" PackagePath="\" />
+    <None Include="..\LICENSE" Pack="true" PackagePath="\" />
+    <None Include="..\assets\icon.png" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The lowest version that matches each framework, so that the package never forces an upgrade on its users.
+         EF Core 8.0.0 to 8.0.9 bring a package with a known vulnerability (GHSA-qj66-m88j-hmgj). -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="8.0.10" Condition="'$(TargetFramework)' == 'net8.0'" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="$([MSBuild]::GetTargetFrameworkVersion($(TargetFramework))).0" Condition="'$(TargetFramework)' != 'net8.0'" />
+    <PackageReference Include="Nerdbank.GitVersioning" Version="3.10.94" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\JobManagement\JobManagement.csproj" />
+  </ItemGroup>
+
+  <Target Name="EnsureAllFrameworks" BeforeTargets="GenerateNuspec" Condition="'$(GITHUB_ACTIONS)' == 'true'">
+    <Error Condition="!$(TargetFrameworks.Contains('net11.0'))" Text="The package must be built with the .NET 11 SDK or later, otherwise net11.0 is missing." />
+  </Target>
+
+</Project>

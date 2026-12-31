@@ -7,8 +7,8 @@ namespace JobManagement.Abstractions.Persistence;
 
 /// <summary>
 ///     Persistence contract for JobManagement.
-///     Implement this interface in your application using SQL, MongoDB, Redis, etc.
-///     This library does not ship with a database provider.
+///     The package <c>JobManagement.EntityFrameworkCore</c> implements it for PostgreSQL and SQL Server.
+///     Implement it in your application to use anything else, such as MongoDB or Redis.
 /// </summary>
 public interface IJobStore
 {
