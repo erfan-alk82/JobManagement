@@ -9,6 +9,9 @@
 dotnet add package JobManagement.EntityFrameworkCore
 ```
 
+You also need the database provider, `Npgsql.EntityFrameworkCore.PostgreSQL` or `Microsoft.EntityFrameworkCore.SqlServer`.
+Its first number has to match your .NET version, for example `--version "10.*"` on .NET 10. On .NET 8, version 9 works too.
+
 Add the job table to the model of your context, and register the store:
 
 ```csharp
@@ -33,6 +36,8 @@ migration, like any other:
 dotnet ef migrations add AddBackgroundJobs
 dotnet ef database update
 ```
+
+You can rename the table and its columns, except `ReadyAtUtc`: the filter of an index refers to it by that name.
 
 The store opens a context of its own for each operation. Enqueueing a job is therefore not part of a transaction or of
 unsaved changes in your context: enqueue it after your own changes are saved.
@@ -85,4 +90,6 @@ await db.Set<JobRecord>()
 - Job types and correlation ids can have up to 450 characters.
 - Tag filters scan the jobs that match the other filters. Combine them with a date or a correlation id on large tables.
 - Workers poll. An idle worker runs one short query per `JobWorkerOptions.IdleDelay` (300 ms by default).
+- With `EnableRetryOnFailure`, a job can be reported as already existing although it was just enqueued: the connection
+  broke after the insert, and the retry found the row. Entity Framework Core has this limit for all inserts.
 - Other databases, such as SQLite and MySQL, throw a `NotSupportedException` when a worker asks for a job.

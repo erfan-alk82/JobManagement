@@ -10,7 +10,6 @@ using JobManagement.Domain.Models;
 using JobManagement.Domain.Requests;
 using JobManagement.Domain.ValueObjects;
 using JobManagement.EntityFrameworkCore.Tests.Infrastructure;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using System.Collections.Concurrent;
 using Xunit;
@@ -97,15 +96,25 @@ public abstract class DatabaseJobStoreTests(DatabaseFixture database) : JobStore
     }
 
     [Fact]
-    public async Task ModelNamesOfTheApplicationShouldBeUsed()
+    public async Task NamesAndConventionsOfTheApplicationShouldBeSupported()
     {
-        await RunOneJobAsync(database.CreateStore<CustomNamesContext>(Clock));
+        IJobStore store = database.CreateStore<OpinionatedContext>(Clock);
+        Job low = NewJob(JobPriority.Low);
+        Job critical = NewJob(JobPriority.Critical);
+        low = low with { State = low.State with { CorrelationId = "größer als zwanzig Zeichen 🚀" } };
+        await store.CreateAsync(low);
+        await store.CreateAsync(critical);
+
+        await RunOneJobAsync(store, NewJob(JobPriority.High), expectedFirst: critical);
+
+        (await store.GetAsync(low.Id)).State.CorrelationId.Should().Be(low.State.CorrelationId);
+        (await store.QueryAsync(new JobQuery { CorrelationId = low.State.CorrelationId })).Items.Should().ContainSingle();
     }
 
     [Fact]
     public async Task RetryingExecutionStrategiesShouldBeSupported()
     {
-        await RunOneJobAsync(database.CreateStore<TestContext>(Clock, retryOnFailure: true));
+        await RunOneJobAsync(database.CreateStore<TestContext>(Clock, retryOnFailure: true), NewJob());
     }
 
     [Fact]
@@ -124,7 +133,7 @@ public abstract class DatabaseJobStoreTests(DatabaseFixture database) : JobStore
                 services.AddSingleton<IClock>(Clock).AddEntityFrameworkCoreJobStore<TestContext>();
             });
 
-            await RunOneJobAsync(application.GetRequiredService<IJobStore>());
+            await RunOneJobAsync(application.GetRequiredService<IJobStore>(), NewJob());
         }
     }
 
@@ -141,11 +150,16 @@ public abstract class DatabaseJobStoreTests(DatabaseFixture database) : JobStore
         }
     }
 
-    private async Task RunOneJobAsync(IJobStore store)
+    private async Task RunOneJobAsync(IJobStore store, Job job, Job expectedFirst = null)
     {
-        Job job = NewJob();
+        var request = new DequeueJobRequest { WorkerId = "w", Statuses = [JobStatus.Queued] };
         await store.CreateAsync(job);
-        DequeueJobResult taken = await store.DequeueAsync(new DequeueJobRequest { WorkerId = "w" });
+        if (expectedFirst is not null)
+        {
+            (await store.DequeueAsync(request)).Job.Id.Should().Be(expectedFirst.Id);
+        }
+
+        DequeueJobResult taken = await store.DequeueAsync(request);
         Job running = job.TransitionTo(JobStatus.Running, Clock.UtcNow);
 
         taken.Job.Id.Should().Be(job.Id);

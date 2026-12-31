@@ -83,10 +83,10 @@ and lets several worker processes share them. Continue with the project from the
 ```bash
 docker run --name jobs-db -e POSTGRES_PASSWORD=dev -p 5432:5432 -d postgres:17-alpine   # or use your own server
 dotnet add package JobManagement.EntityFrameworkCore
-dotnet add package Npgsql.EntityFrameworkCore.PostgreSQL   # SQL Server: Microsoft.EntityFrameworkCore.SqlServer
+dotnet add package Npgsql.EntityFrameworkCore.PostgreSQL --version "10.*"   # the number of your .NET version
 ```
 
-In `Program.cs`, add the job table to a `DbContext`, which can be the one you already have:
+For SQL Server, add `Microsoft.EntityFrameworkCore.SqlServer` instead. In `Program.cs`, add the job table to a `DbContext`, which can be the one you already have:
 
 ```csharp
 // at the top

@@ -24,7 +24,7 @@ public abstract class DatabaseFixture : IAsyncLifetime
     {
         await Container.StartAsync();
         await CreateDatabaseAsync<TestContext>();
-        await CreateDatabaseAsync<CustomNamesContext>();
+        await CreateDatabaseAsync<OpinionatedContext>();
     }
 
     public async Task DisposeAsync()
@@ -136,6 +136,8 @@ public sealed class SqlServerFixture : DatabaseFixture
     {
         await using TestContext context = CreateContext<TestContext>();
         await context.Database.ExecuteSqlRawAsync(
-            "ALTER DATABASE CURRENT SET READ_COMMITTED_SNAPSHOT " + (enabled ? "ON" : "OFF") + " WITH ROLLBACK IMMEDIATE");
+            enabled
+                ? "ALTER DATABASE CURRENT SET READ_COMMITTED_SNAPSHOT ON WITH ROLLBACK IMMEDIATE"
+                : "ALTER DATABASE CURRENT SET READ_COMMITTED_SNAPSHOT OFF WITH ROLLBACK IMMEDIATE");
     }
 }

@@ -11,8 +11,9 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 
-  <PropertyGroup>
-    <FrameworkPackages>$([MSBuild]::GetTargetFrameworkVersion($(TargetFramework))).*</FrameworkPackages>
+  <!-- Applications on .NET 8 can also use Entity Framework Core 9; CI tests that with -p:EntityFrameworkVersion=9.* -->
+  <PropertyGroup Condition="'$(EntityFrameworkVersion)' == ''">
+    <EntityFrameworkVersion>$([MSBuild]::GetTargetFrameworkVersion($(TargetFramework))).*</EntityFrameworkVersion>
   </PropertyGroup>
 
   <ItemGroup>
@@ -21,10 +22,10 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <PackageReference Include="AwesomeAssertions" Version="9.6.0" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" Version="$(FrameworkPackages)" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="$(FrameworkPackages)" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" Version="$(EntityFrameworkVersion)" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="$(EntityFrameworkVersion)" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.1" />
-    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="$(FrameworkPackages)" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="$(EntityFrameworkVersion)" />
     <PackageReference Include="PublicApiGenerator" Version="11.5.4" />
     <PackageReference Include="Testcontainers.MsSql" Version="4.17.0" />
     <PackageReference Include="Testcontainers.PostgreSql" Version="4.17.0" />

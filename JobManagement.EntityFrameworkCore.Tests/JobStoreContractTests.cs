@@ -333,6 +333,7 @@ public abstract class JobStoreContractTests : IAsyncLifetime
         (await _store.QueryAsync(matching with { Types = ["other"] })).Items.Should().BeEmpty();
         (await _store.QueryAsync(matching with { Statuses = [JobStatus.Paused] })).Items.Should().BeEmpty();
         (await _store.QueryAsync(matching with { CorrelationId = "CORR" })).Items.Should().BeEmpty();
+        (await _store.QueryAsync(matching with { CorrelationId = "corr " })).Items.Should().BeEmpty();
         (await _store.QueryAsync(matching with { CreatedFromUtc = Clock.UtcNow.AddDays(1) })).Items.Should().BeEmpty();
         (await _store.QueryAsync(matching with { CreatedToUtc = Clock.UtcNow.AddDays(-1) })).Items.Should().BeEmpty();
     }

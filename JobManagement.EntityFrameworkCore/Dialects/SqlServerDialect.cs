@@ -7,8 +7,8 @@ namespace JobManagement.EntityFrameworkCore.Dialects;
 /// </summary>
 internal sealed class SqlServerDialect : StoreDialect
 {
-    // Most databases ignore case by default.
     /// <inheritdoc />
+    /// <remarks>Most SQL Server databases ignore case by default.</remarks>
     public override string? ExactCollation => "Latin1_General_100_BIN2";
 
     /// <inheritdoc />
@@ -22,7 +22,8 @@ internal sealed class SqlServerDialect : StoreDialect
                     ORDER BY {columns.Priority} DESC, {columns.ReadyAt}
                 )
                 UPDATE next_job
-                SET {columns.LeaseToken} = {"{0}"}, {columns.LeaseOwner} = {"{1}"}, {columns.LeaseExpiresAt} = {"{2}"}
+                SET {columns.LeaseToken} = {"{0}"}, {columns.LeaseOwner} = {"{1}"}, {columns.LeaseExpiresAt} = {"{2}"},
+                    {columns.Version} = {columns.Version} + 1
                 OUTPUT inserted.*
                 """;
     }

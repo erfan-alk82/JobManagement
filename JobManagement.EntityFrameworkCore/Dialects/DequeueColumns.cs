@@ -22,6 +22,7 @@ internal sealed record DequeueColumns
         Status = Quote(nameof(JobRecord.Status));
         Priority = Quote(nameof(JobRecord.Priority));
         ReadyAt = Quote(nameof(JobRecord.ReadyAtUtc));
+        Version = Quote(nameof(JobRecord.Version));
         LeaseToken = Quote(nameof(JobRecord.LeaseToken));
         LeaseOwner = Quote(nameof(JobRecord.LeaseOwner));
         LeaseExpiresAt = Quote(nameof(JobRecord.LeaseExpiresAtUtc));
@@ -58,6 +59,11 @@ internal sealed record DequeueColumns
     ///     Gets the name of the column with the time a job is ready.
     /// </summary>
     public string ReadyAt { get; }
+
+    /// <summary>
+    ///     Gets the name of the version column.
+    /// </summary>
+    public string Version { get; }
 
     /// <summary>
     ///     Gets the name of the lease token column.

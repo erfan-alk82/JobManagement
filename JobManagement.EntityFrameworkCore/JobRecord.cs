@@ -1,6 +1,5 @@
 using JobManagement.Domain.Enums;
 using JobManagement.Domain.Models;
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 
 namespace JobManagement.EntityFrameworkCore;
@@ -10,7 +9,6 @@ namespace JobManagement.EntityFrameworkCore;
 ///     values the store searches by. Query it for reports or to delete old jobs, but change jobs only through
 ///     <see cref="Abstractions.Execution.IJobEngine" />.
 /// </summary>
-[SuppressMessage("Major Code Smell", "S1144", Justification = "Entity Framework Core uses the setters.")]
 public sealed class JobRecord
 {
     // Entity Framework Core creates rows it has read through this constructor.
@@ -69,7 +67,7 @@ public sealed class JobRecord
     public string Document { get; private set; } = string.Empty;
 
     /// <summary>
-    ///     Gets the number of times the job was changed.
+    ///     Gets the number of times the row was changed. It guards against overwriting the changes of others.
     /// </summary>
     public int Version { get; private set; }
 
@@ -94,22 +92,63 @@ public sealed class JobRecord
     /// <returns>The row.</returns>
     internal static JobRecord FromJob(Job job)
     {
+        var record = new JobRecord { Id = job.Id.Value };
+        record.Apply(job);
+        return record;
+    }
+
+    /// <summary>
+    ///     Replaces the job, but not its lease.
+    /// </summary>
+    internal void Apply(Job job)
+    {
         JobState state = job.State;
 
         // PostgreSQL only accepts UTC, but callers may use any offset.
-        return new JobRecord
-        {
-            Id = job.Id.Value,
-            Type = job.Definition.Payload.Type,
-            Status = state.Status,
-            Priority = job.Definition.Priority,
-            CorrelationId = state.CorrelationId,
-            Tags = JobTags.Encode(state.Tags),
-            CreatedAtUtc = state.CreatedAtUtc.ToUniversalTime(),
-            UpdatedAtUtc = state.UpdatedAtUtc.ToUniversalTime(),
-            ReadyAtUtc = GetReadyAt(state)?.ToUniversalTime(),
-            Document = JsonSerializer.Serialize(job),
-        };
+        Type = job.Definition.Payload.Type;
+        Status = state.Status;
+        Priority = job.Definition.Priority;
+        CorrelationId = state.CorrelationId;
+        Tags = JobTags.Encode(state.Tags);
+        CreatedAtUtc = state.CreatedAtUtc.ToUniversalTime();
+        UpdatedAtUtc = state.UpdatedAtUtc.ToUniversalTime();
+        ReadyAtUtc = GetReadyAt(state)?.ToUniversalTime();
+        Document = JsonSerializer.Serialize(job);
+    }
+
+    /// <summary>
+    ///     Checks whether the token belongs to the current lease and the lease is still active.
+    /// </summary>
+    /// <returns>True if the holder of the token may change the job.</returns>
+    internal bool IsLeasedWith(Guid token, DateTimeOffset nowUtc)
+    {
+        return LeaseToken == token && LeaseExpiresAtUtc > nowUtc;
+    }
+
+    /// <summary>
+    ///     Moves the end of the lease.
+    /// </summary>
+    internal void ExtendLease(DateTimeOffset expiresAtUtc)
+    {
+        LeaseExpiresAtUtc = expiresAtUtc;
+    }
+
+    /// <summary>
+    ///     Removes the lease, so that its holder can no longer change the job.
+    /// </summary>
+    internal void ReleaseLease()
+    {
+        LeaseToken = null;
+        LeaseOwner = null;
+        LeaseExpiresAtUtc = null;
+    }
+
+    /// <summary>
+    ///     Counts a change. Saving fails if someone else counted one in the meantime.
+    /// </summary>
+    internal void IncrementVersion()
+    {
+        Version++;
     }
 
     /// <summary>

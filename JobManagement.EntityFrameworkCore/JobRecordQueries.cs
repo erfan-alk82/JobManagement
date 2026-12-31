@@ -73,11 +73,13 @@ internal static class JobRecordQueries
         string correlationId,
         string? exactCollation)
     {
-        // The first condition can use the index, the second one makes the match exact.
+        // The first condition can use the index, the second one makes the match exact. SQL Server ignores spaces at
+        // the end, so both sides get another end.
+        string exactMatch = correlationId + "|";
         IQueryable<JobRecord> matches = jobs.Where(j => j.CorrelationId == correlationId);
         return exactCollation is null
             ? matches
-            : matches.Where(j => EF.Functions.Collate(j.CorrelationId!, exactCollation) == correlationId);
+            : matches.Where(j => EF.Functions.Collate(j.CorrelationId + "|", exactCollation) == exactMatch);
     }
 
     private static IQueryable<JobRecord> WithTag(
@@ -87,6 +89,6 @@ internal static class JobRecordQueries
     {
         return exactCollation is null
             ? jobs.Where(j => j.Tags!.Contains(tag))
-            : jobs.Where(j => EF.Functions.Collate(j.Tags, exactCollation)!.Contains(tag));
+            : jobs.Where(j => j.Tags != null && EF.Functions.Collate(j.Tags, exactCollation).Contains(tag));
     }
 }

@@ -15,7 +15,8 @@ internal sealed class PostgreSqlDialect : StoreDialect
     {
         return $"""
                 UPDATE {columns.Table}
-                SET {columns.LeaseToken} = {"{0}"}, {columns.LeaseOwner} = {"{1}"}, {columns.LeaseExpiresAt} = {"{2}"}
+                SET {columns.LeaseToken} = {"{0}"}, {columns.LeaseOwner} = {"{1}"}, {columns.LeaseExpiresAt} = {"{2}"},
+                    {columns.Version} = {columns.Version} + 1
                 WHERE {columns.Id} = (
                     SELECT {columns.Id}
                     FROM {columns.Table}

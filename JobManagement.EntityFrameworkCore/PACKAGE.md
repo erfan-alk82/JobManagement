@@ -19,11 +19,11 @@ background jobs in your PostgreSQL or SQL Server database, next to your own tabl
 dotnet new worker -n MyWorker
 cd MyWorker
 dotnet add package JobManagement.EntityFrameworkCore
-dotnet add package Npgsql.EntityFrameworkCore.PostgreSQL   # SQL Server: Microsoft.EntityFrameworkCore.SqlServer
+dotnet add package Npgsql.EntityFrameworkCore.PostgreSQL --version "10.*"   # the number of your .NET version
 docker run --name jobs-db -e POSTGRES_PASSWORD=dev -p 5432:5432 -d postgres:17-alpine   # or use your own server
 ```
 
-Replace `Program.cs` with this, then `dotnet run`:
+For SQL Server, add `Microsoft.EntityFrameworkCore.SqlServer` instead. Replace `Program.cs` with this, then `dotnet run`:
 
 ```csharp
 using JobManagement.Abstractions.Execution;
@@ -91,5 +91,5 @@ public class SendEmailHandler(IJobPayloadSerializer serializer, ILogger<SendEmai
   [guide](https://github.com/erfan-alk82/JobManagement/blob/main/docs/entity-framework-core.md#deleting-old-jobs) has the code.
 - **Keep the clocks of your servers in sync.** Leases are compared with the time of the worker.
 
-Works on .NET 8, 9, 10 and 11 with the Entity Framework Core version of the same number. Questions, bugs and ideas are
-welcome in the [issue tracker](https://github.com/erfan-alk82/JobManagement/issues). Licensed under Apache-2.0.
+Works on .NET 8, 9, 10 and 11 with the Entity Framework Core version of the same number, and on .NET 8 also with version 9.
+Questions, bugs and ideas are welcome in the [issue tracker](https://github.com/erfan-alk82/JobManagement/issues). Licensed under Apache-2.0.

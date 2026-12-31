@@ -13,8 +13,9 @@ using Microsoft.Extensions.DependencyInjection;
 namespace JobManagement.EntityFrameworkCore;
 
 /// <summary>
-///     Durable <see cref="IJobStore" /> on Entity Framework Core. Every change is a single conditional statement,
-///     so it needs no transactions and works with retrying execution strategies.
+///     Durable <see cref="IJobStore" /> on Entity Framework Core. A job is taken with one atomic statement. Every other
+///     change loads the row and saves it only if nobody changed it in between (<see cref="JobRecord.Version" />), so
+///     it needs no transactions and works with retrying execution strategies.
 /// </summary>
 /// <typeparam name="TContext">Context whose model contains the job table.</typeparam>
 /// <param name="scopes">Creates a scope, and with it a context, for each operation.</param>
@@ -22,6 +23,8 @@ namespace JobManagement.EntityFrameworkCore;
 internal sealed class EntityFrameworkCoreJobStore<TContext>(IServiceScopeFactory scopes, IClock clock) : IJobStore
     where TContext : DbContext
 {
+    private const string LeaseTokenFormat = "N";
+
     /// <inheritdoc />
     public async Task CreateAsync(Job job, CancellationToken cancellationToken = default)
     {
@@ -48,8 +51,12 @@ internal sealed class EntityFrameworkCoreJobStore<TContext>(IServiceScopeFactory
     /// <inheritdoc />
     public async Task<Job?> GetAsync(JobId jobId, CancellationToken cancellationToken = default)
     {
+        Guid id = jobId.Value;
         await using AsyncServiceScope scope = scopes.CreateAsyncScope();
-        JobRecord? record = await FindAsync(GetContext(scope), jobId, cancellationToken).ConfigureAwait(false);
+        JobRecord? record = await Jobs(GetContext(scope))
+            .AsNoTracking()
+            .SingleOrDefaultAsync(j => j.Id == id, cancellationToken)
+            .ConfigureAwait(false);
         return record?.ToJob();
     }
 
@@ -58,9 +65,16 @@ internal sealed class EntityFrameworkCoreJobStore<TContext>(IServiceScopeFactory
     {
         ArgumentNullException.ThrowIfNull(job);
 
-        await using AsyncServiceScope scope = scopes.CreateAsyncScope();
-        IQueryable<JobRecord> target = WithId(GetContext(scope), job.Id);
-        if (!await SaveAsync(target, job, releaseLease: false, cancellationToken).ConfigureAwait(false))
+        bool updated = await TryChangeAsync(
+                job.Id,
+                record =>
+                {
+                    record.Apply(job);
+                    return true;
+                },
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (!updated)
         {
             throw new InvalidOperationException($"Cannot update job '{job.Id}' because it does not exist.");
         }
@@ -80,7 +94,7 @@ internal sealed class EntityFrameworkCoreJobStore<TContext>(IServiceScopeFactory
         TContext context = GetContext(scope);
 
         // Fetch one job more than requested to know whether another page exists.
-        List<JobRecord> found = await context.Set<JobRecord>()
+        List<JobRecord> found = await Jobs(context)
             .AsNoTracking()
             .Matching(query, StoreDialect.For(context).ExactCollation)
             .After(after)
@@ -120,6 +134,7 @@ internal sealed class EntityFrameworkCoreJobStore<TContext>(IServiceScopeFactory
 
         List<JobRecord> taken = await context.Set<JobRecord>()
             .FromSqlRaw(sql, token, request.WorkerId, expiresAt, now)
+            .IgnoreQueryFilters()
             .AsNoTracking()
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
@@ -134,30 +149,24 @@ internal sealed class EntityFrameworkCoreJobStore<TContext>(IServiceScopeFactory
             new JobLease
             {
                 JobId = job.Id,
-                LeaseToken = FormatToken(token),
+                LeaseToken = token.ToString(LeaseTokenFormat),
                 WorkerId = request.WorkerId,
                 ExpiresAtUtc = expiresAt,
             });
     }
 
     /// <inheritdoc />
-    public async Task<bool> RenewLeaseAsync(
+    public Task<bool> RenewLeaseAsync(
         JobId jobId,
         string leaseToken,
         TimeSpan additionalTime,
         CancellationToken cancellationToken = default)
     {
-        if (!TryParseToken(leaseToken, out Guid token))
-        {
-            return false;
-        }
-
-        await using AsyncServiceScope scope = scopes.CreateAsyncScope();
-        DateTimeOffset? expiresAt = UtcNow().Add(additionalTime);
-        int renewed = await WithLease(GetContext(scope), jobId, token)
-            .ExecuteUpdateAsync(set => set.SetProperty(j => j.LeaseExpiresAtUtc, expiresAt), cancellationToken)
-            .ConfigureAwait(false);
-        return renewed > 0;
+        return TryChangeLeasedAsync(
+            jobId,
+            leaseToken,
+            record => record.ExtendLease(UtcNow().Add(additionalTime)),
+            cancellationToken);
     }
 
     /// <inheritdoc />
@@ -167,7 +176,8 @@ internal sealed class EntityFrameworkCoreJobStore<TContext>(IServiceScopeFactory
         Job jobSnapshot,
         CancellationToken cancellationToken = default)
     {
-        return SaveIfLeasedAsync(jobId, leaseToken, jobSnapshot, releaseLease: false, cancellationToken);
+        ArgumentNullException.ThrowIfNull(jobSnapshot);
+        return TryChangeLeasedAsync(jobId, leaseToken, record => record.Apply(jobSnapshot), cancellationToken);
     }
 
     /// <inheritdoc />
@@ -177,7 +187,16 @@ internal sealed class EntityFrameworkCoreJobStore<TContext>(IServiceScopeFactory
         Job jobSnapshot,
         CancellationToken cancellationToken = default)
     {
-        return SaveIfLeasedAsync(jobId, leaseToken, jobSnapshot, releaseLease: true, cancellationToken);
+        ArgumentNullException.ThrowIfNull(jobSnapshot);
+        return TryChangeLeasedAsync(
+            jobId,
+            leaseToken,
+            record =>
+            {
+                record.Apply(jobSnapshot);
+                record.ReleaseLease();
+            },
+            cancellationToken);
     }
 
     /// <inheritdoc />
@@ -188,7 +207,7 @@ internal sealed class EntityFrameworkCoreJobStore<TContext>(IServiceScopeFactory
         CancellationToken cancellationToken = default)
     {
         // The snapshot already carries the outcome, so both cases save it and release the lease.
-        return SaveIfLeasedAsync(jobId, leaseToken, jobSnapshot, releaseLease: true, cancellationToken);
+        return CompleteAsync(jobId, leaseToken, jobSnapshot, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -228,52 +247,10 @@ internal sealed class EntityFrameworkCoreJobStore<TContext>(IServiceScopeFactory
             : context;
     }
 
-    private static string FormatToken(Guid token)
+    private static IQueryable<JobRecord> Jobs(TContext context)
     {
-        return token.ToString("N");
-    }
-
-    private static bool TryParseToken(string leaseToken, out Guid token)
-    {
-        return Guid.TryParseExact(leaseToken, "N", out token);
-    }
-
-    private static IQueryable<JobRecord> WithId(TContext context, JobId jobId)
-    {
-        Guid id = jobId.Value;
-        return context.Set<JobRecord>().Where(j => j.Id == id);
-    }
-
-    private static Task<JobRecord?> FindAsync(TContext context, JobId jobId, CancellationToken cancellationToken)
-    {
-        return WithId(context, jobId).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
-    }
-
-    private static async Task<bool> SaveAsync(
-        IQueryable<JobRecord> target,
-        Job job,
-        bool releaseLease,
-        CancellationToken cancellationToken)
-    {
-        var next = JobRecord.FromJob(job);
-        int saved = await target.ExecuteUpdateAsync(
-                set => set
-                    .SetProperty(j => j.Type, next.Type)
-                    .SetProperty(j => j.Status, next.Status)
-                    .SetProperty(j => j.Priority, next.Priority)
-                    .SetProperty(j => j.CorrelationId, next.CorrelationId)
-                    .SetProperty(j => j.Tags, next.Tags)
-                    .SetProperty(j => j.CreatedAtUtc, next.CreatedAtUtc)
-                    .SetProperty(j => j.UpdatedAtUtc, next.UpdatedAtUtc)
-                    .SetProperty(j => j.ReadyAtUtc, next.ReadyAtUtc)
-                    .SetProperty(j => j.Document, next.Document)
-                    .SetProperty(j => j.Version, j => j.Version + 1)
-                    .SetProperty(j => j.LeaseToken, j => releaseLease ? null : j.LeaseToken)
-                    .SetProperty(j => j.LeaseOwner, j => releaseLease ? null : j.LeaseOwner)
-                    .SetProperty(j => j.LeaseExpiresAtUtc, j => releaseLease ? null : j.LeaseExpiresAtUtc),
-                cancellationToken)
-            .ConfigureAwait(false);
-        return saved > 0;
+        // Filters of the application, for example by tenant, must not hide jobs from the workers.
+        return context.Set<JobRecord>().IgnoreQueryFilters();
     }
 
     private DateTimeOffset UtcNow()
@@ -281,61 +258,86 @@ internal sealed class EntityFrameworkCoreJobStore<TContext>(IServiceScopeFactory
         return clock.UtcNow.ToUniversalTime();
     }
 
-    private IQueryable<JobRecord> WithLease(TContext context, JobId jobId, Guid token)
-    {
-        DateTimeOffset now = UtcNow();
-        return WithId(context, jobId).Where(j => j.LeaseToken == token && j.LeaseExpiresAtUtc > now);
-    }
-
-    private async Task<bool> SaveIfLeasedAsync(
+    private async Task<bool> TryChangeAsync(
         JobId jobId,
-        string leaseToken,
-        Job jobSnapshot,
-        bool releaseLease,
+        Func<JobRecord, bool> tryChange,
         CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(jobSnapshot);
-        if (!TryParseToken(leaseToken, out Guid token))
-        {
-            return false;
-        }
-
+        Guid id = jobId.Value;
         await using AsyncServiceScope scope = scopes.CreateAsyncScope();
-        IQueryable<JobRecord> target = WithLease(GetContext(scope), jobId, token);
-        return await SaveAsync(target, jobSnapshot, releaseLease, cancellationToken).ConfigureAwait(false);
+        TContext context = GetContext(scope);
+
+        // Repeats only when someone else changed the job in between, and then decides anew whether it is allowed.
+        while (true)
+        {
+            JobRecord? record = await Jobs(context)
+                .AsTracking()
+                .SingleOrDefaultAsync(j => j.Id == id, cancellationToken)
+                .ConfigureAwait(false);
+            if (record is null || !tryChange(record))
+            {
+                return false;
+            }
+
+            record.IncrementVersion();
+
+            // The application may have turned off automatic detection.
+            context.ChangeTracker.DetectChanges();
+            try
+            {
+                await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                return true;
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                context.ChangeTracker.Clear();
+            }
+        }
     }
 
-    private async Task<bool> TryTransitionAsync(
+    private async Task<bool> TryChangeLeasedAsync(
+        JobId jobId,
+        string leaseToken,
+        Action<JobRecord> change,
+        CancellationToken cancellationToken)
+    {
+        return Guid.TryParseExact(leaseToken, LeaseTokenFormat, out Guid token) &&
+               await TryChangeAsync(
+                       jobId,
+                       record =>
+                       {
+                           if (!record.IsLeasedWith(token, UtcNow()))
+                           {
+                               return false;
+                           }
+
+                           change(record);
+                           return true;
+                       },
+                       cancellationToken)
+                   .ConfigureAwait(false);
+    }
+
+    private Task<bool> TryTransitionAsync(
         JobId jobId,
         Func<Job, JobStatus> selectNext,
         CancellationToken cancellationToken)
     {
-        await using AsyncServiceScope scope = scopes.CreateAsyncScope();
-        TContext context = GetContext(scope);
-
-        // Repeats only when someone else changed the job in between, which decides anew whether it is allowed.
-        while (true)
-        {
-            JobRecord? current = await FindAsync(context, jobId, cancellationToken).ConfigureAwait(false);
-            if (current is null)
+        return TryChangeAsync(
+            jobId,
+            record =>
             {
-                return false;
-            }
+                Job job = record.ToJob();
+                JobStatus next = selectNext(job);
+                if (next == job.State.Status || !job.CanTransitionTo(next))
+                {
+                    return false;
+                }
 
-            Job job = current.ToJob();
-            JobStatus next = selectNext(job);
-            if (next == job.State.Status || !job.CanTransitionTo(next))
-            {
-                return false;
-            }
-
-            int version = current.Version;
-            IQueryable<JobRecord> target = WithId(context, jobId).Where(j => j.Version == version);
-            Job changed = job.TransitionTo(next, clock.UtcNow);
-            if (await SaveAsync(target, changed, releaseLease: true, cancellationToken).ConfigureAwait(false))
-            {
+                record.Apply(job.TransitionTo(next, clock.UtcNow));
+                record.ReleaseLease();
                 return true;
-            }
-        }
+            },
+            cancellationToken);
     }
 }
