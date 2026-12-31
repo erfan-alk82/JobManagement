@@ -1,0 +1,17 @@
+{
+  "name": "JobManagement",
+  "image": "mcr.microsoft.com/devcontainers/dotnet:10.0",
+  "postCreateCommand": "dotnet build JobManagement.sln",
+  "forwardPorts": [5080],
+  "portsAttributes": {
+    "5080": { "label": "Playground", "onAutoForward": "openPreview" }
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": ["ms-dotnettools.csharp", "EditorConfig.EditorConfig"]
+    },
+    "codespaces": {
+      "openFiles": ["README.md", "SampleWorker/Program.cs"]
+    }
+  }
+}

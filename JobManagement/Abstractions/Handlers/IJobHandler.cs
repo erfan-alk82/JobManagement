@@ -1,4 +1,4 @@
-﻿using JobManagement.Domain.Models;
+using JobManagement.Domain.Models;
 
 namespace JobManagement.Abstractions.Handlers;
 

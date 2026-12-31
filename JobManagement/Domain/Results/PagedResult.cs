@@ -1,4 +1,4 @@
-﻿namespace JobManagement.Domain.Results;
+namespace JobManagement.Domain.Results;
 
 /// <summary>
 ///     Represents a storage-agnostic paged result.
@@ -7,12 +7,12 @@
 public sealed record PagedResult<T>
 {
     /// <summary>
-    ///     Gets Returned items.
+    ///     Gets the returned items.
     /// </summary>
     public IReadOnlyList<T> Items { get; init; } = [];
 
     /// <summary>
-    ///     Gets Continuation token (storage-defined). Null means no more pages.
+    ///     Gets the continuation token (storage-defined). Null means no more pages.
     /// </summary>
     public string ContinuationToken { get; init; }
 }

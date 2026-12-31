@@ -1,4 +1,4 @@
-﻿namespace JobManagement.Abstractions.Handlers;
+namespace JobManagement.Abstractions.Handlers;
 
 /// <summary>
 ///     Simple in-memory handler registry.
@@ -13,7 +13,6 @@ public sealed class InMemoryJobHandlerRegistry : IJobHandlerRegistry
 
     /// <summary>
     ///     Initializes a new instance of the <see cref="InMemoryJobHandlerRegistry" /> class.
-    ///     Creates a registry from a set of handlers.
     /// </summary>
     public InMemoryJobHandlerRegistry(IEnumerable<IJobHandler> handlers)
     {
@@ -37,7 +36,7 @@ public sealed class InMemoryJobHandlerRegistry : IJobHandlerRegistry
     /// <inheritdoc />
     public bool TryResolve(string type, out IJobHandler handler)
     {
-        handler = null!;
-        return !string.IsNullOrWhiteSpace(type) && _handlers.TryGetValue(type.Trim(), out handler!);
+        handler = null;
+        return !string.IsNullOrWhiteSpace(type) && _handlers.TryGetValue(type.Trim(), out handler);
     }
 }

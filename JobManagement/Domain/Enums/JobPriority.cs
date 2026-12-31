@@ -1,4 +1,4 @@
-﻿namespace JobManagement.Domain.Enums;
+namespace JobManagement.Domain.Enums;
 
 /// <summary>
 ///     Defines the relative priority of jobs when selecting the next work item.

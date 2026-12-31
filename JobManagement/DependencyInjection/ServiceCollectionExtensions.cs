@@ -1,12 +1,14 @@
-﻿using JobManagement.Abstractions.Clock;
+using JobManagement.Abstractions.Clock;
 using JobManagement.Abstractions.Execution;
 using JobManagement.Abstractions.Handlers;
 using JobManagement.Abstractions.Persistence;
+using JobManagement.Abstractions.Serialization;
 using JobManagement.Abstractions.Telemetry;
 using JobManagement.Execution;
 using JobManagement.Hosting;
 using JobManagement.Stores.InMemory;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace JobManagement.DependencyInjection;
 
@@ -16,11 +18,13 @@ namespace JobManagement.DependencyInjection;
 public static class ServiceCollectionExtensions
 {
     /// <summary>
-    ///     Registers JobManagement core services (engine, clock, telemetry, handler registry).
+    ///     Registers JobManagement core services (engine, clock, telemetry, serializer, handler registry).
     ///     You must also register an <see cref="IJobStore" /> (e.g. via <see cref="AddInMemoryJobStore" />).
+    ///     Services you registered before this call are kept.
     /// </summary>
     /// <param name="services">Service collection.</param>
     /// <param name="configure">Optional engine options configuration.</param>
+    /// <returns>The same service collection, for chaining.</returns>
     public static IServiceCollection AddJobManagement(
         this IServiceCollection services,
         Action<JobEngineOptions> configure = null)
@@ -29,16 +33,14 @@ public static class ServiceCollectionExtensions
         var options = new JobEngineOptions();
         configure?.Invoke(options);
         services.AddSingleton(options);
-        services.AddSingleton<IClock, SystemClock>();
 
+        services.TryAddSingleton<IClock, SystemClock>();
         services.TryAddSingleton<IJobEventSink, NullJobEventSink>();
-        services.AddSingleton<IJobHandlerRegistry>(sp =>
-        {
-            IEnumerable<IJobHandler> handlers = sp.GetServices<IJobHandler>();
-            return new InMemoryJobHandlerRegistry(handlers);
-        });
+        services.TryAddSingleton<IJobPayloadSerializer>(_ => new JsonJobPayloadSerializer());
+        services.TryAddSingleton<IJobHandlerRegistry>(sp =>
+            new InMemoryJobHandlerRegistry(sp.GetServices<IJobHandler>()));
+        services.TryAddSingleton<IJobEngine, JobEngine>();
 
-        services.AddSingleton<IJobEngine, JobEngine>();
         return services;
     }
 
@@ -46,6 +48,9 @@ public static class ServiceCollectionExtensions
     ///     Registers the in-memory store as <see cref="IJobStore" />.
     ///     Intended for demos/tests; not production multi-node persistence.
     /// </summary>
+    /// <param name="services">Service collection.</param>
+    /// <param name="configure">Optional store options configuration.</param>
+    /// <returns>The same service collection, for chaining.</returns>
     public static IServiceCollection AddInMemoryJobStore(
         this IServiceCollection services,
         Action<InMemoryJobStoreOptions> configure = null)
@@ -66,8 +71,11 @@ public static class ServiceCollectionExtensions
     }
 
     /// <summary>
-    ///     Registers a job handler implementation.
+    ///     Registers a job handler implementation as a singleton.
     /// </summary>
+    /// <typeparam name="THandler">Handler type.</typeparam>
+    /// <param name="services">Service collection.</param>
+    /// <returns>The same service collection, for chaining.</returns>
     public static IServiceCollection AddJobHandler<THandler>(this IServiceCollection services)
         where THandler : class, IJobHandler
     {
@@ -79,6 +87,9 @@ public static class ServiceCollectionExtensions
     /// <summary>
     ///     Adds the background worker that continuously processes jobs.
     /// </summary>
+    /// <param name="services">Service collection.</param>
+    /// <param name="configure">Optional worker options configuration.</param>
+    /// <returns>The same service collection, for chaining.</returns>
     public static IServiceCollection AddJobWorker(
         this IServiceCollection services,
         Action<JobWorkerOptions> configure = null)
@@ -93,32 +104,20 @@ public static class ServiceCollectionExtensions
     }
 }
 
+/// <summary>
+///     Dependency injection extensions for JobManagement logging.
+/// </summary>
 public static class JobManagementLoggingExtensions
 {
     /// <summary>
     ///     Registers a logger-backed <see cref="IJobEventSink" /> that prints engine events.
     /// </summary>
-    /// <returns>Return Final Service. </returns>
+    /// <param name="services">Service collection.</param>
+    /// <returns>The same service collection, for chaining.</returns>
     public static IServiceCollection AddJobManagementLogging(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
         services.AddSingleton<IJobEventSink, LoggingJobEventSink>();
-        return services;
-    }
-}
-
-internal static class ServiceCollectionTryAddExtensions
-{
-    internal static IServiceCollection TryAddSingleton<TService, TImplementation>(this IServiceCollection services)
-        where TService : class
-        where TImplementation : class, TService
-    {
-        if (services.Any(d => d.ServiceType == typeof(TService)))
-        {
-            return services;
-        }
-
-        services.AddSingleton<TService, TImplementation>();
         return services;
     }
 }

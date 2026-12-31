@@ -1,4 +1,4 @@
-﻿using JobManagement.DependencyInjection;
+using JobManagement.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -27,12 +27,12 @@ IHost host = Host.CreateDefaultBuilder(args)
                 o.WorkerId = "sample-worker-1";
                 o.DefaultLeaseDuration = TimeSpan.FromSeconds(20);
                 o.LeaseRenewInterval = TimeSpan.FromSeconds(5);
-                o.IdleDelay = TimeSpan.FromMilliseconds(200);
             })
             .AddJobManagementLogging()
             .AddInMemoryJobStore()
             .AddJobWorker(o =>
             {
+                o.MaxConcurrency = 4;
                 o.IdleDelay = TimeSpan.FromMilliseconds(200);
                 o.ErrorDelay = TimeSpan.FromSeconds(1);
             });

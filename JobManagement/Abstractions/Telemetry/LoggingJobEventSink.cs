@@ -1,4 +1,4 @@
-﻿using JobManagement.Domain.Identifiers;
+using JobManagement.Domain.Identifiers;
 using Microsoft.Extensions.Logging;
 
 namespace JobManagement.Abstractions.Telemetry;

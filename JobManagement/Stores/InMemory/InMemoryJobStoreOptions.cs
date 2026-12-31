@@ -1,16 +1,12 @@
-﻿namespace JobManagement.Stores.InMemory;
+namespace JobManagement.Stores.InMemory;
 
 /// <summary>
-///     Options for
-///     <see>
-///         <cref>InMemoryJobStore</cref>
-///     </see>
-///     .
+///     Options for <see cref="InMemoryJobStore" />.
 /// </summary>
 public sealed record InMemoryJobStoreOptions
 {
     /// <summary>
-    ///     Gets how often expired leases should be cleaned up (best-effort).
+    ///     Gets or sets how often expired leases are removed from memory.
     /// </summary>
-    public TimeSpan LeaseCleanupInterval { get; init; } = TimeSpan.FromSeconds(30);
+    public TimeSpan LeaseCleanupInterval { get; set; } = TimeSpan.FromSeconds(30);
 }

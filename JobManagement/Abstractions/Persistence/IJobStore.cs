@@ -1,4 +1,4 @@
-﻿using JobManagement.Domain.Identifiers;
+using JobManagement.Domain.Identifiers;
 using JobManagement.Domain.Models;
 using JobManagement.Domain.Requests;
 using JobManagement.Domain.Results;
@@ -8,7 +8,7 @@ namespace JobManagement.Abstractions.Persistence;
 /// <summary>
 ///     Persistence contract for JobManagement.
 ///     Implement this interface in your application using SQL, MongoDB, Redis, etc.
-///     This library does not ship with a database provider. :contentReference[oaicite:3]{index=3}
+///     This library does not ship with a database provider.
 /// </summary>
 public interface IJobStore
 {
@@ -40,7 +40,10 @@ public interface IJobStore
 
     /// <summary>
     ///     Attempts to dequeue the next available job and returns a lease if successful.
-    ///     Store should ensure only one worker can receive the same job at a time.
+    ///     The store must ensure only one worker can receive the same job at a time.
+    ///     Ready to run are queued jobs, scheduled jobs whose time has come, and running jobs whose lease
+    ///     expired. The last group was abandoned by a crashed worker and must be returned as it is
+    ///     (status Running), so the engine can record the lost attempt.
     /// </summary>
     /// <returns>A <see cref="Task" /> representing the asynchronous operation.</returns>
     Task<DequeueJobResult> DequeueAsync(DequeueJobRequest request, CancellationToken cancellationToken = default);
@@ -50,13 +53,33 @@ public interface IJobStore
     /// </summary>
     /// <param name="jobId">Job id.</param>
     /// <param name="leaseToken">Opaque lease token.</param>
-    /// <param name="additionalTime">How much to extend the lease.</param>
+    /// <param name="additionalTime">New lease duration, counted from now.</param>
     /// <returns>True if renewed; false if lease is invalid/expired.</returns>
     Task<bool> RenewLeaseAsync(
         JobId jobId,
         string leaseToken,
         TimeSpan additionalTime,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    ///     Saves the started attempt of a leased job. Should validate the lease token, so that a job cancelled
+    ///     right after it was dequeued does not start. The default implementation calls
+    ///     <see cref="UpdateAsync" /> without validating the lease.
+    /// </summary>
+    /// <param name="jobId">Job id.</param>
+    /// <param name="leaseToken">Opaque lease token.</param>
+    /// <param name="jobSnapshot">Job in status Running.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>True if saved; false if the lease is invalid/expired.</returns>
+    async Task<bool> MarkRunningAsync(
+        JobId jobId,
+        string leaseToken,
+        Job jobSnapshot,
+        CancellationToken cancellationToken = default)
+    {
+        await UpdateAsync(jobSnapshot, cancellationToken).ConfigureAwait(false);
+        return true;
+    }
 
     /// <summary>
     ///     Completes a job after successful execution. Must validate the lease token.
@@ -69,7 +92,8 @@ public interface IJobStore
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    ///     Marks a job as failed after execution. Must validate the lease token.
+    ///     Saves the outcome of a failed attempt. The snapshot already holds the next status (queued, scheduled
+    ///     for a retry, or dead-lettered). Must validate the lease token.
     /// </summary>
     /// <returns>A <see cref="Task" /> representing the asynchronous operation.</returns>
     Task<bool> FailAsync(
@@ -79,8 +103,35 @@ public interface IJobStore
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    ///     Cancels a job (store should enforce valid transitions if desired).
+    ///     Cancels a job and revokes its lease. Jobs that already finished must stay unchanged.
     /// </summary>
-    /// <returns>A <see cref="Task" /> representing the asynchronous operation.</returns>
+    /// <param name="jobId">Job id.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>True if the job was cancelled; false if it does not exist or already finished.</returns>
     Task<bool> CancelAsync(JobId jobId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    ///     Pauses a queued or scheduled job. Optional: the default implementation is not supported.
+    /// </summary>
+    /// <param name="jobId">Job id.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>True if the job was paused.</returns>
+    /// <exception cref="NotSupportedException">If the store does not support pausing.</exception>
+    Task<bool> PauseAsync(JobId jobId, CancellationToken cancellationToken = default)
+    {
+        throw new NotSupportedException($"{GetType().Name} does not support pausing jobs.");
+    }
+
+    /// <summary>
+    ///     Resumes a paused job: back to scheduled if its run time is still ahead, otherwise to queued.
+    ///     Optional: the default implementation is not supported.
+    /// </summary>
+    /// <param name="jobId">Job id.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>True if the job was resumed.</returns>
+    /// <exception cref="NotSupportedException">If the store does not support pausing.</exception>
+    Task<bool> ResumeAsync(JobId jobId, CancellationToken cancellationToken = default)
+    {
+        throw new NotSupportedException($"{GetType().Name} does not support resuming jobs.");
+    }
 }

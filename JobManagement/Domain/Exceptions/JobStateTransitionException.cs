@@ -1,4 +1,4 @@
-﻿using JobManagement.Domain.Enums;
+using JobManagement.Domain.Enums;
 using JobManagement.Domain.Identifiers;
 
 namespace JobManagement.Domain.Exceptions;

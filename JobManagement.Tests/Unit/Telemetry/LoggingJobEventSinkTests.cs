@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using JobManagement.Abstractions.Telemetry;
 using JobManagement.Domain.Identifiers;
 using JobManagement.Tests.Infrastructure;

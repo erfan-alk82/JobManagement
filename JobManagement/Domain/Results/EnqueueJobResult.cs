@@ -1,4 +1,4 @@
-﻿using JobManagement.Domain.Identifiers;
+using JobManagement.Domain.Identifiers;
 
 namespace JobManagement.Domain.Results;
 
@@ -9,7 +9,6 @@ public sealed record EnqueueJobResult
 {
     /// <summary>
     ///     Initializes a new instance of the <see cref="EnqueueJobResult" /> class.
-    ///     Creates a result.
     /// </summary>
     /// <param name="jobId">Created job id.</param>
     public EnqueueJobResult(JobId jobId)
@@ -18,7 +17,7 @@ public sealed record EnqueueJobResult
     }
 
     /// <summary>
-    ///     Gets The newly created job id.
+    ///     Gets the newly created job id.
     /// </summary>
     public JobId JobId { get; init; }
 }

@@ -1,0 +1,191 @@
+@implements IDisposable
+@inject IJobEngine Engine
+@inject IJobStore Store
+@inject EventLog Events
+
+<header>
+    <h1>JobManagement playground</h1>
+    <p>
+        The real library, compiled to WebAssembly and running in this tab with the in-memory store.
+        Reloading clears everything.
+        <a href="https://github.com/erfan-alk82/JobManagement">Source and docs</a>
+    </p>
+</header>
+
+<main>
+    <section aria-labelledby="enqueue-title">
+        <h2 id="enqueue-title">Enqueue a job</h2>
+        <div class="options">
+            <label>
+                Priority
+                <select @bind="_priority">
+                    @foreach (JobPriority priority in Enum.GetValues<JobPriority>())
+                    {
+                        <option value="@priority">@priority</option>
+                    }
+                </select>
+            </label>
+            <label>
+                Start
+                <select @bind="_delaySeconds">
+                    <option value="0">Now</option>
+                    <option value="5">In 5 seconds</option>
+                    <option value="30">In 30 seconds</option>
+                </select>
+            </label>
+        </div>
+        <div class="buttons">
+            <button @onclick="() => EnqueueAsync(DemoHandlers.Succeeds)">Succeeds</button>
+            <button @onclick="() => EnqueueAsync(DemoHandlers.Recovers)">Fails twice, then succeeds</button>
+            <button @onclick="() => EnqueueAsync(DemoHandlers.Fails)">Always fails</button>
+            <button @onclick="() => EnqueueAsync(DemoHandlers.TakesLong)">Runs for 12 seconds</button>
+        </div>
+        <p class="hint">
+            @WorkerCount jobs run at a time. Failed jobs retry after 2 and 4 seconds, then are dead-lettered.
+            Enqueue several long jobs to see priorities decide who goes next.
+        </p>
+    </section>
+
+    <section aria-labelledby="jobs-title">
+        <h2 id="jobs-title">Jobs</h2>
+        @if (_jobs.Count == 0)
+        {
+            <p class="empty">No jobs yet. Enqueue one above.</p>
+        }
+        else
+        {
+            <div class="scroll">
+                <table>
+                    <thead>
+                    <tr>
+                        <th scope="col">Job</th>
+                        <th scope="col">Priority</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Attempts</th>
+                        <th scope="col"><span class="visually-hidden">Actions</span></th>
+                        <th scope="col">Last error</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    @foreach (Job job in _jobs)
+                    {
+                        <tr @key="job.Id">
+                            <td>@job.Definition.Payload.Type <code>@ShortId(job.Id)</code></td>
+                            <td>@job.Definition.Priority</td>
+                            <td><span class="status @job.State.Status.ToString().ToLowerInvariant()">@job.State.Status</span></td>
+                            <td>@job.State.AttemptCount of @job.Definition.RetryPolicy.MaxAttempts</td>
+                            <td class="actions">
+                                @if (job.CanTransitionTo(JobStatus.Paused) && job.State.Status != JobStatus.Paused)
+                                {
+                                    <button @onclick="() => Engine.PauseAsync(job.Id)">Pause</button>
+                                }
+                                @if (job.State.Status == JobStatus.Paused)
+                                {
+                                    <button @onclick="() => Engine.ResumeAsync(job.Id)">Resume</button>
+                                }
+                                @if (job.CanTransitionTo(JobStatus.Cancelled) && job.State.Status != JobStatus.Cancelled)
+                                {
+                                    <button @onclick="() => Engine.CancelAsync(job.Id)">Cancel</button>
+                                }
+                            </td>
+                            <td>@job.State.LastAttempt?.Error</td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+
+    <section aria-labelledby="events-title">
+        <h2 id="events-title">Engine events</h2>
+        @if (Events.Entries.Count == 0)
+        {
+            <p class="empty">Events appear here as jobs move along.</p>
+        }
+        else
+        {
+            <ol class="events">
+                @foreach (EventLog.Entry entry in Events.Entries)
+                {
+                    <li><time>@entry.At.ToLocalTime().ToString("HH:mm:ss.f")</time> <code>@ShortId(entry.JobId)</code> <strong>@entry.Name</strong> @entry.Details</li>
+                }
+            </ol>
+        }
+    </section>
+</main>
+
+@code {
+    private const int WorkerCount = 2;
+    private static readonly TimeSpan IdleDelay = TimeSpan.FromMilliseconds(200);
+    private static readonly RetryPolicy Retries = new(3, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(10));
+
+    private readonly CancellationTokenSource _stop = new();
+    private int _delaySeconds;
+    private IReadOnlyList<Job> _jobs = [];
+    private JobPriority _priority = JobPriority.Normal;
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        Events.Changed -= Refresh;
+        _stop.Cancel();
+        _stop.Dispose();
+    }
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        Events.Changed += Refresh;
+
+        // Browsers have no hosted services, so the page plays the role of AddJobWorker.
+        for (int i = 0; i < WorkerCount; i++)
+        {
+            _ = RunWorkerAsync(_stop.Token);
+        }
+    }
+
+    private static string ShortId(JobId id)
+    {
+        return id.ToString()[..8];
+    }
+
+    private async Task RunWorkerAsync(CancellationToken stop)
+    {
+        while (!stop.IsCancellationRequested)
+        {
+            try
+            {
+                if (!await Engine.TryProcessOneAsync(stop))
+                {
+                    await Task.Delay(IdleDelay, stop);
+                }
+            }
+            catch (JobLeaseLostException)
+            {
+                // Browsers throttle timers in background tabs, so a lease can expire. The job runs again.
+            }
+        }
+    }
+
+    private Task EnqueueAsync(string type)
+    {
+        return Engine.EnqueueAsync(
+            new EnqueueJobRequest(new JobPayload(type, "{}"))
+            {
+                Priority = _priority,
+                RetryPolicy = Retries,
+                RunAtUtc = _delaySeconds == 0 ? null : DateTimeOffset.UtcNow.AddSeconds(_delaySeconds),
+            });
+    }
+
+    private void Refresh()
+    {
+        _ = InvokeAsync(async () =>
+        {
+            PagedResult<Job> page = await Store.QueryAsync(new JobQuery { PageSize = 50 });
+            _jobs = page.Items;
+            StateHasChanged();
+        });
+    }
+}

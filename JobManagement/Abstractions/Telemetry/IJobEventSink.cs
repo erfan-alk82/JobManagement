@@ -1,4 +1,4 @@
-﻿using JobManagement.Domain.Identifiers;
+using JobManagement.Domain.Identifiers;
 
 namespace JobManagement.Abstractions.Telemetry;
 
@@ -9,7 +9,8 @@ namespace JobManagement.Abstractions.Telemetry;
 public interface IJobEventSink
 {
     /// <summary>
-    ///     Called when a job lifecycle event occurs.
+    ///     Called when a job lifecycle event occurs. Implementations should be fast and must not throw:
+    ///     an exception here interrupts job processing.
     /// </summary>
     /// <param name="jobId">Job id.</param>
     /// <param name="eventName">Event name (e.g., "job.dequeued", "job.succeeded").</param>

@@ -1,4 +1,4 @@
-﻿namespace JobManagement.Abstractions.Handlers;
+namespace JobManagement.Abstractions.Handlers;
 
 /// <summary>
 ///     Resolves handlers by payload type.
@@ -15,6 +15,6 @@ public interface IJobHandlerRegistry
     /// </summary>
     /// <param name="type">Payload type string.</param>
     /// <param name="handler">Resolved handler.</param>
-    /// <returns>Return Boolean That Resolved Or Not. </returns>
+    /// <returns>True if a handler was found.</returns>
     bool TryResolve(string type, out IJobHandler handler);
 }

@@ -68,6 +68,25 @@ public sealed class TestJobStore(IClock clock) : IJobStore
         return _inner.FailAsync(jobId, leaseToken, jobSnapshot, cancellationToken);
     }
 
+    public Task<bool> MarkRunningAsync(
+        JobId jobId,
+        string leaseToken,
+        Job jobSnapshot,
+        CancellationToken cancellationToken = default)
+    {
+        return _inner.MarkRunningAsync(jobId, leaseToken, jobSnapshot, cancellationToken);
+    }
+
+    public Task<bool> PauseAsync(JobId jobId, CancellationToken cancellationToken = default)
+    {
+        return _inner.PauseAsync(jobId, cancellationToken);
+    }
+
+    public Task<bool> ResumeAsync(JobId jobId, CancellationToken cancellationToken = default)
+    {
+        return _inner.ResumeAsync(jobId, cancellationToken);
+    }
+
     public Task<bool> CancelAsync(JobId jobId, CancellationToken cancellationToken = default)
     {
         return _inner.CancelAsync(jobId, cancellationToken);
