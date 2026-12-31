@@ -1,5 +1,5 @@
-# Every push to main that touches the package publishes a new version to nuget.org and creates a GitHub
-# release. The version is version.json (major.minor) plus the number of commits since it was last changed.
+# Every push to main that touches a package publishes a new version of both packages to nuget.org and creates a
+# GitHub release. The version is version.json (major.minor) plus the number of commits since it was last changed.
 #
 # nuget.org trusts this workflow by its file name (Trusted Publishing). Renaming it breaks publishing.
 name: publish
@@ -9,6 +9,7 @@ on:
     branches: [main]
     paths:
       - JobManagement/**
+      - JobManagement.EntityFrameworkCore/**
       - assets/**
       - Directory.Build.props
       - version.json
@@ -43,11 +44,14 @@ jobs:
 
       - run: dotnet test JobManagement.Tests -c Release
 
+      - run: dotnet test JobManagement.EntityFrameworkCore.Tests -c Release
+
       - id: pack
         name: Pack
         run: |
           dotnet pack JobManagement/JobManagement.csproj -c Release -o artifacts
-          package=$(basename artifacts/*.nupkg .nupkg)
+          dotnet pack JobManagement.EntityFrameworkCore/JobManagement.EntityFrameworkCore.csproj -c Release -o artifacts
+          package=$(basename artifacts/JobManagement.[0-9]*.nupkg .nupkg)
           echo "version=${package#JobManagement.}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v7
@@ -83,13 +87,15 @@ jobs:
         with:
           user: ${{ secrets.NUGET_USER }}
 
-      # Pushes the .snupkg next to the package as well.
+      # Pushes the .snupkg next to each package as well. JobManagement goes first: the other package depends on it.
       - name: Push to nuget.org
         env:
           NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
-        run: >
-          dotnet nuget push "artifacts/*.nupkg" --api-key "$NUGET_API_KEY"
-          --source https://api.nuget.org/v3/index.json --skip-duplicate
+        run: |
+          for package in JobManagement JobManagement.EntityFrameworkCore; do
+            dotnet nuget push "artifacts/$package.$VERSION.nupkg" --api-key "$NUGET_API_KEY" \
+              --source https://api.nuget.org/v3/index.json --skip-duplicate
+          done
 
       - name: Create GitHub release
         env:
@@ -104,9 +110,11 @@ jobs:
           {
             echo '```bash'
             echo "dotnet add package JobManagement --version $VERSION"
+            echo "dotnet add package JobManagement.EntityFrameworkCore --version $VERSION"
             echo '```'
             echo
-            echo "[Package on nuget.org](https://www.nuget.org/packages/JobManagement/$VERSION)"
+            echo "On nuget.org: [JobManagement](https://www.nuget.org/packages/JobManagement/$VERSION)," \
+              "[JobManagement.EntityFrameworkCore](https://www.nuget.org/packages/JobManagement.EntityFrameworkCore/$VERSION)"
             echo
             echo '## Changes'
             echo

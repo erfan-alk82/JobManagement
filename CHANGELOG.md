@@ -3,7 +3,24 @@
 Notable changes for users of the package. Every published version also has a
 [GitHub release](https://github.com/erfan-alk82/JobManagement/releases) with its commits.
 
-## Unreleased
+## 1.2.0
+
+### Added
+
+- New package `JobManagement.EntityFrameworkCore`: a durable job store for PostgreSQL and SQL Server on Entity Framework
+  Core. See [Jobs in your database](docs/entity-framework-core.md).
+- `IJobClient.EnqueueAsync(payload)` enqueues an object directly, with an optional delay, priority, retry policy and
+  more. The job type is the class name, or the one given by `[JobType]`.
+- `AddJobHandler<TPayload, THandler>` and `IJobHandler<TPayload>`: handlers that get a dependency injection scope for
+  every attempt, so they can use scoped services such as a `DbContext`.
+- `AddRecurringJob` enqueues jobs by cron expression, with time zones. Each run is enqueued once, also with several
+  processes.
+- `IJobStore.TryCreateAsync`, with a default implementation. **Custom stores must implement it before using recurring
+  jobs if their `CreateAsync` does not throw for an id that exists.**
+
+### Changed
+
+- The package depends on [Cronos](https://github.com/HangfireIO/Cronos), which has no dependencies of its own.
 
 ## 1.1.0
 

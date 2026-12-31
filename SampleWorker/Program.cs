@@ -42,6 +42,10 @@ IHost host = Host.CreateDefaultBuilder(args)
         services.AddJobHandler<FailTwiceThenSucceedHandler>();
         services.AddJobHandler<AlwaysFailHandler>();
         services.AddJobHandler<LongRunningHandler>();
+        services.AddJobHandler<Heartbeat, HeartbeatHandler>();
+
+        // Every 10 seconds; the first field is optional and stands for seconds
+        services.AddRecurringJob("heartbeat", "*/10 * * * * *", new Heartbeat("sample"));
 
         // Enqueue test suite on startup
         services.AddHostedService<TestSuiteSeeder>();

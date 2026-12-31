@@ -18,8 +18,8 @@
     <Title>JobManagement</Title>
     <Authors>Erfan Alikhani</Authors>
     <Copyright>Copyright (c) 2026 Erfan Alikhani</Copyright>
-    <Description>Lightweight, storage-agnostic background jobs for .NET 8, 9, 10 and 11. Priorities, delayed jobs, retries with exponential backoff, dead-lettering, crash recovery, timeouts, cancellation, pause/resume and parallel workers. Keep jobs in the database you already use by implementing one interface, or start with the included in-memory store.</Description>
-    <PackageTags>background-jobs jobs job-queue job-scheduler background-worker task-queue queue worker scheduling retry backoff dead-letter hosted-service dependency-injection aot</PackageTags>
+    <Description>Lightweight, storage-agnostic background jobs for .NET 8, 9, 10 and 11. Priorities, delayed and recurring (cron) jobs, retries with exponential backoff, dead-lettering, crash recovery, timeouts, cancellation, pause/resume and parallel workers. Keep jobs in the database you already use by implementing one interface, or start with the included in-memory store.</Description>
+    <PackageTags>background-jobs jobs job-queue job-scheduler cron recurring-jobs background-worker task-queue queue worker scheduling retry backoff dead-letter hosted-service dependency-injection aot</PackageTags>
     <PackageProjectUrl>https://github.com/erfan-alk82/JobManagement</PackageProjectUrl>
     <PackageReleaseNotes>https://github.com/erfan-alk82/JobManagement/releases</PackageReleaseNotes>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
@@ -44,9 +44,15 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="JobManagement.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- The lowest version that matches each framework, so that the package never forces an upgrade on its users. -->
     <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="$([MSBuild]::GetTargetFrameworkVersion($(TargetFramework))).0" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="$([MSBuild]::GetTargetFrameworkVersion($(TargetFramework))).0" />
+    <!-- Parses cron expressions. Keep its types out of the public API, so that it stays replaceable. -->
+    <PackageReference Include="Cronos" Version="0.13.0" />
     <PackageReference Include="Nerdbank.GitVersioning" Version="3.10.94" PrivateAssets="all" />
   </ItemGroup>
 

@@ -1,12 +1,16 @@
 # Publishing
 
-Pushing to `main` publishes a new version when something in the package changed (the library, the icon, `version.json`,
-`Directory.Build.props` or the workflow itself). [publish.yml](../.github/workflows/publish.yml) tests, packs and pushes to
-[nuget.org](https://www.nuget.org/packages/JobManagement), then creates a `v<version>` tag and a GitHub release that
-lists the commits. Documentation, sample and playground changes do not publish anything.
+There are two packages, [JobManagement](https://www.nuget.org/packages/JobManagement) and
+[JobManagement.EntityFrameworkCore](https://www.nuget.org/packages/JobManagement.EntityFrameworkCore). They are always
+published together with the same version.
 
-The page on nuget.org is built from the package: its text is [PACKAGE.md](../JobManagement/PACKAGE.md), and the
-description and tags are in `JobManagement.csproj`. Changes there show up with the next version.
+Pushing to `main` publishes a new version when something in a package changed (a library, the icon, `version.json`,
+`Directory.Build.props` or the workflow itself). [publish.yml](../.github/workflows/publish.yml) tests, packs and pushes to
+nuget.org, then creates a `v<version>` tag and a GitHub release that lists the commits. Documentation, sample and
+playground changes do not publish anything.
+
+The page on nuget.org is built from the package: its text is the `PACKAGE.md` next to the project file, and the
+description and tags are in the project file. Changes there show up with the next version.
 
 To publish without a change, run the workflow by hand from the Actions tab. That repeats the version of the current
 commit; if it is already on nuget.org, nothing happens.
@@ -22,8 +26,9 @@ changed, starting at 0. You never edit the last number: 1.0.0, 1.0.1, 1.0.2... A
 | New features | Raise the second number of `version`, for example to `1.2` |
 | Breaking changes | Change `version` to `2.0` |
 
-After a major release, set `PackageValidationBaselineVersion` in `JobManagement.csproj` to it. Packing fails when the API
-breaks users of that version.
+After a major release, set `PackageValidationBaselineVersion` in both project files to it. Packing fails when the API
+breaks users of that version. `JobManagement.EntityFrameworkCore` has no baseline yet; set it to the first version that
+is on nuget.org.
 
 A version on nuget.org can be unlisted but never replaced or deleted.
 
@@ -42,6 +47,8 @@ API key to store or renew.
    - Repository: `JobManagement`
    - Workflow file: `publish.yml`
    - Environment: empty
+   - Scopes: publishing new packages and new versions is allowed, and the package pattern, if there is one, covers both
+     packages (for example `JobManagement*`). Check this before the first release of a new package.
 2. In the GitHub repository, the Actions secret `NUGET_USER` must hold the nuget.org user name (not the e-mail address).
 
 For the browser playground, set **Settings > Pages > Source** to **GitHub Actions**.

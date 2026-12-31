@@ -7,8 +7,8 @@ namespace JobManagement.Abstractions.Persistence;
 
 /// <summary>
 ///     Persistence contract for JobManagement.
-///     Implement this interface in your application using SQL, MongoDB, Redis, etc.
-///     This library does not ship with a database provider.
+///     The package <c>JobManagement.EntityFrameworkCore</c> implements it for PostgreSQL and SQL Server.
+///     Implement it in your application to use anything else, such as MongoDB or Redis.
 /// </summary>
 public interface IJobStore
 {
@@ -19,6 +19,39 @@ public interface IJobStore
     ///     A <see cref="Task" /> representing the asynchronous operation.
     /// </returns>
     Task CreateAsync(Job job, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    ///     Inserts a new job unless one with the same id exists, atomically. Recurring jobs depend on it: every
+    ///     process tries to create the same job, and only one may succeed. The default implementation is correct
+    ///     for stores whose <see cref="CreateAsync" /> throws when the id exists; other stores must implement it.
+    /// </summary>
+    /// <param name="job">Job to insert.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>True if the job was inserted; false if a job with this id exists, which stays unchanged.</returns>
+    async Task<bool> TryCreateAsync(Job job, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        if (await GetAsync(job.Id, cancellationToken).ConfigureAwait(false) is not null)
+        {
+            return false;
+        }
+
+        try
+        {
+            await CreateAsync(job, cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Either another process was faster, or the store has a real problem.
+            if (await GetAsync(job.Id, cancellationToken).ConfigureAwait(false) is null)
+            {
+                throw;
+            }
+
+            return false;
+        }
+    }
 
     /// <summary>
     ///     Gets a job by id.

@@ -69,6 +69,18 @@ public sealed class InMemoryJobStore(
     }
 
     /// <inheritdoc />
+    public Task<bool> TryCreateAsync(Job job, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        lock (_gate)
+        {
+            return Task.FromResult(_jobs.TryAdd(job.Id, job));
+        }
+    }
+
+    /// <inheritdoc />
     public Task UpdateAsync(Job job, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(job);

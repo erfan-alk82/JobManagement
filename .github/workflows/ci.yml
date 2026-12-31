@@ -36,9 +36,17 @@ jobs:
       # Debug is the strict configuration: analyzers run and warnings are errors.
       - run: dotnet build JobManagement.sln -c Debug
 
+      # The database tests start Linux containers, which the Windows runners cannot do.
       - run: >
           dotnet test JobManagement.sln -c Debug --no-build
           --collect "XPlat Code Coverage" --results-directory TestResults
+          ${{ runner.os == 'Windows' && '--filter "Category!=Database"' || '' }}
+
+      # Applications on .NET 8 can use Entity Framework Core 9, which is not binary compatible with version 8.
+      - if: runner.os == 'Linux'
+        run: >
+          dotnet test JobManagement.EntityFrameworkCore.Tests -c Release -f net8.0
+          -p:EntityFrameworkVersion=9.*
 
       - uses: actions/upload-artifact@v7
         if: always()
@@ -58,6 +66,8 @@ jobs:
           dotnet-version: 11.0.x
 
       - run: dotnet pack JobManagement/JobManagement.csproj -c Release -o artifacts
+
+      - run: dotnet pack JobManagement.EntityFrameworkCore/JobManagement.EntityFrameworkCore.csproj -c Release -o artifacts
 
       - uses: actions/upload-artifact@v7
         with:
