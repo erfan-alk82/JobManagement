@@ -80,31 +80,7 @@ public sealed class JobEngine : IJobEngine
         ArgumentNullException.ThrowIfNull(request);
 
         DateTimeOffset now = _clock.UtcNow;
-
-        var def = new JobDefinition(request.Payload)
-        {
-            Priority = request.Priority,
-            RetryPolicy = request.RetryPolicy ?? RetryPolicy.Default,
-            AttemptTimeout = request.AttemptTimeout,
-            DisplayName = request.DisplayName,
-        };
-
-        Job job = request.RunAtUtc is not null
-            ? Job.CreateScheduled(def, request.RunAtUtc.Value, now)
-            : Job.CreateQueued(def, now);
-
-        Dictionary<string, string> tags = request.Tags is null
-            ? []
-            : new Dictionary<string, string>(request.Tags);
-
-        job = job with
-        {
-            State = job.State with
-            {
-                CorrelationId = string.IsNullOrWhiteSpace(request.CorrelationId) ? null : request.CorrelationId,
-                Tags = tags,
-            },
-        };
+        Job job = JobFactory.Create(request, now);
 
         await _store.CreateAsync(job, cancellationToken).ConfigureAwait(false);
 

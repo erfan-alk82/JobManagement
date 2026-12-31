@@ -106,6 +106,7 @@ namespace JobManagement.Abstractions.Persistence
         System.Threading.Tasks.Task<JobManagement.Domain.Results.PagedResult<JobManagement.Domain.Models.Job>> QueryAsync(JobManagement.Domain.Requests.JobQuery query, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<bool> RenewLeaseAsync(JobManagement.Domain.Identifiers.JobId jobId, string leaseToken, System.TimeSpan additionalTime, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<bool> ResumeAsync(JobManagement.Domain.Identifiers.JobId jobId, System.Threading.CancellationToken cancellationToken = default);
+        System.Threading.Tasks.Task<bool> TryCreateAsync(JobManagement.Domain.Models.Job job, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task UpdateAsync(JobManagement.Domain.Models.Job job, System.Threading.CancellationToken cancellationToken = default);
     }
     public sealed class JobLease : System.IEquatable<JobManagement.Abstractions.Persistence.JobLease>
@@ -160,8 +161,13 @@ namespace JobManagement.DependencyInjection
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddInMemoryJobStore(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Action<JobManagement.Stores.InMemory.InMemoryJobStoreOptions>? configure = null) { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddJobHandler<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  THandler>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
             where THandler :  class, JobManagement.Abstractions.Handlers.IJobHandler { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddJobHandler<TPayload, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  THandler>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+            where TPayload :  notnull
+            where THandler :  class, JobManagement.IJobHandler<TPayload> { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddJobManagement(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Action<JobManagement.Abstractions.Execution.JobEngineOptions>? configure = null) { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddJobWorker(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Action<JobManagement.Hosting.JobWorkerOptions>? configure = null) { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddRecurringJob<TPayload>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string name, string cron, TPayload payload, System.Action<JobManagement.RecurringJobOptions>? configure = null)
+            where TPayload :  notnull { }
     }
 }
 namespace JobManagement.Domain.Enums
@@ -330,6 +336,46 @@ namespace JobManagement.Domain.ValueObjects
         public System.TimeSpan ComputeDelay(int nextAttemptNumber) { }
     }
 }
+namespace JobManagement
+{
+    public sealed class EnqueueOptions : System.IEquatable<JobManagement.EnqueueOptions>
+    {
+        public EnqueueOptions() { }
+        public System.TimeSpan? AttemptTimeout { get; init; }
+        public string? CorrelationId { get; init; }
+        public System.TimeSpan? Delay { get; init; }
+        public string? DisplayName { get; init; }
+        public JobManagement.Domain.Enums.JobPriority Priority { get; init; }
+        public JobManagement.Domain.ValueObjects.RetryPolicy RetryPolicy { get; init; }
+        public System.DateTimeOffset? RunAtUtc { get; init; }
+        public System.Collections.Generic.IReadOnlyDictionary<string, string>? Tags { get; init; }
+    }
+    public interface IJobClient
+    {
+        System.Threading.Tasks.Task<JobManagement.Domain.Identifiers.JobId> EnqueueAsync<TPayload>(TPayload payload, JobManagement.EnqueueOptions? options = null, System.Threading.CancellationToken cancellationToken = default)
+            where TPayload :  notnull;
+    }
+    public interface IJobHandler<in TPayload>
+        where in TPayload :  notnull
+    {
+        System.Threading.Tasks.Task HandleAsync(TPayload payload, JobManagement.Domain.Models.Job job, System.Threading.CancellationToken cancellationToken);
+    }
+    [System.AttributeUsage(System.AttributeTargets.Class | System.AttributeTargets.Struct, Inherited=false)]
+    public sealed class JobTypeAttribute : System.Attribute
+    {
+        public JobTypeAttribute(string name) { }
+        public string Name { get; }
+    }
+    public sealed class RecurringJobOptions : System.IEquatable<JobManagement.RecurringJobOptions>
+    {
+        public RecurringJobOptions() { }
+        public System.TimeSpan? AttemptTimeout { get; set; }
+        public System.TimeSpan CatchUpWindow { get; set; }
+        public JobManagement.Domain.Enums.JobPriority Priority { get; set; }
+        public JobManagement.Domain.ValueObjects.RetryPolicy RetryPolicy { get; set; }
+        public System.TimeZoneInfo TimeZone { get; set; }
+    }
+}
 namespace JobManagement.Execution.Exceptions
 {
     public sealed class JobHandlerNotFoundException : System.InvalidOperationException
@@ -389,6 +435,7 @@ namespace JobManagement.Stores.InMemory
         public System.Threading.Tasks.Task<JobManagement.Domain.Results.PagedResult<JobManagement.Domain.Models.Job>> QueryAsync(JobManagement.Domain.Requests.JobQuery query, System.Threading.CancellationToken cancellationToken = default) { }
         public System.Threading.Tasks.Task<bool> RenewLeaseAsync(JobManagement.Domain.Identifiers.JobId jobId, string leaseToken, System.TimeSpan additionalTime, System.Threading.CancellationToken cancellationToken = default) { }
         public System.Threading.Tasks.Task<bool> ResumeAsync(JobManagement.Domain.Identifiers.JobId jobId, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.Task<bool> TryCreateAsync(JobManagement.Domain.Models.Job job, System.Threading.CancellationToken cancellationToken = default) { }
         public System.Threading.Tasks.Task UpdateAsync(JobManagement.Domain.Models.Job job, System.Threading.CancellationToken cancellationToken = default) { }
     }
     public sealed class InMemoryJobStoreOptions : System.IEquatable<JobManagement.Stores.InMemory.InMemoryJobStoreOptions>

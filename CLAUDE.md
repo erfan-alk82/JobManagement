@@ -15,10 +15,11 @@ dotnet run --project Playground                         # http://localhost:5080
 
 ## Layout
 
-- `JobManagement/`: the package
+- `JobManagement/`: the package. Files directly in it are the everyday API (`IJobClient`, `IJobHandler<TPayload>`...)
   - `Domain/`: immutable records. `Job` owns the state machine (`CanTransitionTo`, `TransitionTo`)
   - `Abstractions/`: interfaces users implement (`IJobStore`, `IJobHandler`, `IJobEventSink`...) and small defaults
   - `Execution/JobEngine.cs`: enqueue, dequeue, run, retry, lease renewal
+  - `Scheduling/`: recurring jobs
   - `Stores/InMemory/`: reference store. `Hosting/`: background worker. `DependencyInjection/`: registration
 - `JobManagement.Tests/`: `Infrastructure/EngineHarness.cs` gives engine tests a controllable clock
 - `SampleWorker/`: console sample. `Playground/`: Blazor WebAssembly demo for GitHub Pages
@@ -29,6 +30,7 @@ dotnet run --project Playground                         # http://localhost:5080
   `UpdateAsync`, once a job is dequeued.
 - Outcomes are saved with `CancellationToken.None` on purpose: a shutdown must not lose a finished attempt.
 - `DequeueAsync` must also return running jobs with an expired lease. That is the crash recovery.
+- The ids of recurring runs (`RecurringJob.GetJobId`) must never change, or an update enqueues runs twice.
 - New `IJobStore` members need a default implementation. Keep docs/custom-job-store.md in step with the contract.
 - Public API changes need `Compatibility/PublicApi.approved.txt` and CHANGELOG.md updated.
 - C# files have no newline at the end (StyleCop SA1518). Nullable reference types are on in `JobManagement/` and off in

@@ -5,6 +5,21 @@ Notable changes for users of the package. Every published version also has a
 
 ## Unreleased
 
+### Added
+
+- `IJobClient.EnqueueAsync(payload)` enqueues an object directly, with an optional delay, priority, retry policy and
+  more. The job type is the class name, or the one given by `[JobType]`.
+- `AddJobHandler<TPayload, THandler>` and `IJobHandler<TPayload>`: handlers that get a dependency injection scope for
+  every attempt, so they can use scoped services such as a `DbContext`.
+- `AddRecurringJob` enqueues jobs by cron expression, with time zones. Each run is enqueued once, also with several
+  processes.
+- `IJobStore.TryCreateAsync`, with a default implementation. **Custom stores must implement it before using recurring
+  jobs if their `CreateAsync` does not throw for an id that exists.**
+
+### Changed
+
+- The package depends on [Cronos](https://github.com/HangfireIO/Cronos), which has no dependencies of its own.
+
 ## 1.1.0
 
 ### Added
