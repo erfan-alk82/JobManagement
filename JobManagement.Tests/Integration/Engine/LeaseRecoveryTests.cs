@@ -74,14 +74,20 @@ public sealed class LeaseRecoveryTests
     [Fact]
     public async Task LongRunningJobShouldKeepItsLeaseWhileItRuns()
     {
-        var harness = new EngineHarness(
+        // Runs until it sees a renewal instead of for a fixed time, which is too short on a busy machine.
+        EngineHarness harness = null;
+        harness = new EngineHarness(
             async (_, ct) =>
             {
-                await Task.Delay(TimeSpan.FromMilliseconds(300), ct);
+                while (!harness.Events.Names.Contains("job.lease_renewed"))
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(10), ct);
+                }
+
                 return JobExecutionResult.Success();
             },
             renewInterval: TimeSpan.FromMilliseconds(20));
-        JobId id = await harness.EnqueueAsync();
+        JobId id = await harness.EnqueueAsync(attemptTimeout: TimeSpan.FromSeconds(30));
 
         await harness.Engine.TryProcessOneAsync();
 
