@@ -31,6 +31,11 @@ public sealed class LoggingJobEventSink(ILogger<LoggingJobEventSink> logger) : I
             level = LogLevel.Information;
         }
 
+        if (!_logger.IsEnabled(level))
+        {
+            return;
+        }
+
         _logger.Log(
             level,
             "[JobManagement] {Event} job={JobId} at={Utc:O} {Details}",

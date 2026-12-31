@@ -37,12 +37,6 @@ public readonly record struct JobId
         return new JobId(Guid.NewGuid());
     }
 
-    /// <inheritdoc />
-    public override string ToString()
-    {
-        return Value.ToString("D");
-    }
-
     /// <summary>
     ///     Tries to parse a string into a <see cref="JobId" />.
     /// </summary>
@@ -78,5 +72,11 @@ public readonly record struct JobId
         return !Guid.TryParse(value, out Guid guid)
             ? throw new FormatException($"'{value}' is not a valid JobId (GUID).")
             : new JobId(guid);
+    }
+
+    /// <inheritdoc />
+    public override string ToString()
+    {
+        return Value.ToString("D");
     }
 }

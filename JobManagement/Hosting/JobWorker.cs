@@ -36,7 +36,10 @@ public sealed class JobWorker : BackgroundService
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        _logger.LogInformation("JobWorker started with concurrency {MaxConcurrency}.", _options.MaxConcurrency);
+        if (_logger.IsEnabled(LogLevel.Information))
+        {
+            _logger.LogInformation("JobWorker started with concurrency {MaxConcurrency}.", _options.MaxConcurrency);
+        }
 
         await Task.WhenAll(
                 Enumerable.Range(0, _options.MaxConcurrency)

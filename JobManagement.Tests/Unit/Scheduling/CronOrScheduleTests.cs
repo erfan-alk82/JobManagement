@@ -58,6 +58,6 @@ public sealed class CronOrScheduleTests
             });
 
         res.Found.Should().BeTrue();
-        res.Job!.State.Status.Should().Be(JobStatus.Queued);
+        res.Job.State.Status.Should().Be(JobStatus.Queued);
     }
 }

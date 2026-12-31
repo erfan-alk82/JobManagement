@@ -52,6 +52,6 @@ public sealed class LeaseAndConcurrencyTests
         bool[] results = await Task.WhenAll(t1, t2);
         results.Count(r => r).Should().Be(1);
         Job job = await store.GetAsync(enqueue.JobId);
-        job!.State.AttemptCount.Should().Be(1);
+        job.State.AttemptCount.Should().Be(1);
     }
 }
