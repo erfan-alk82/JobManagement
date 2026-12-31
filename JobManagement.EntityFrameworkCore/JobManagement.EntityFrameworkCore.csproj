@@ -14,11 +14,11 @@
   <!-- The package version comes from version.json plus the git history, so it always equals that of JobManagement. -->
   <PropertyGroup>
     <PackageId>JobManagement.EntityFrameworkCore</PackageId>
-    <Title>JobManagement.EntityFrameworkCore</Title>
+    <Title>JobManagement.EntityFrameworkCore - job queue in PostgreSQL and SQL Server</Title>
     <Authors>Erfan Alikhani</Authors>
     <Copyright>Copyright (c) 2026 Erfan Alikhani</Copyright>
-    <Description>Durable job store for JobManagement on Entity Framework Core. Keeps background jobs in your PostgreSQL or SQL Server database, next to your own tables, and lets any number of worker processes share them safely.</Description>
-    <PackageTags>background-jobs jobs job-queue job-scheduler background-worker task-queue entity-framework-core efcore postgresql sqlserver persistence durable</PackageTags>
+    <Description>Durable background job queue and scheduler in your own database, for PostgreSQL and SQL Server. This is the Entity Framework Core (EF Core) store for JobManagement: persistent jobs next to your own tables, delayed and recurring (cron) jobs, retries and crash recovery, and any number of worker processes that share the jobs safely.</Description>
+    <PackageTags>background-jobs background job jobs job-queue queue task tasks task-queue job-scheduler scheduler cron recurring-jobs worker processing entity-framework-core efcore ef-core postgresql postgres sqlserver sql-server persistence durable</PackageTags>
     <PackageProjectUrl>https://github.com/erfan-alk82/JobManagement</PackageProjectUrl>
     <PackageReleaseNotes>https://github.com/erfan-alk82/JobManagement/releases</PackageReleaseNotes>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
