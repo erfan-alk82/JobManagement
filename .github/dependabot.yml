@@ -11,6 +11,12 @@ updates:
         patterns: ["*"]
         exclude-patterns: ["Microsoft.*"]
     ignore:
+      # The libraries depend on the lowest version that works, so that users are not forced to upgrade. Security updates
+      # are still proposed: update-types only covers version updates.
+      - dependency-name: "Microsoft.Extensions.*.Abstractions"
+        update-types: ["version-update:semver-patch", "version-update:semver-minor", "version-update:semver-major"]
+      - dependency-name: "Microsoft.EntityFrameworkCore.*"
+        update-types: ["version-update:semver-patch", "version-update:semver-minor", "version-update:semver-major"]
       # These follow the target framework; moving to the next .NET version is a deliberate change.
       - dependency-name: "Microsoft.Extensions.*"
         update-types: ["version-update:semver-major"]

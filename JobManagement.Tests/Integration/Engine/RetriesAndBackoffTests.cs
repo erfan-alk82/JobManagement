@@ -57,7 +57,7 @@ public sealed class RetriesAndBackoffTests
 
         Job job = await store.GetAsync(enqueue.JobId);
         job.Should().NotBeNull();
-        job!.State.AttemptCount.Should().BeGreaterThanOrEqualTo(3);
+        job.State.AttemptCount.Should().BeGreaterThanOrEqualTo(3);
         job.ShouldBeStatus(JobStatus.Succeeded);
     }
 
@@ -100,6 +100,6 @@ public sealed class RetriesAndBackoffTests
 
         Job job = await store.GetAsync(enqueue.JobId);
         job.ShouldBeStatus(JobStatus.DeadLettered);
-        job!.State.AttemptCount.Should().Be(2);
+        job.State.AttemptCount.Should().Be(2);
     }
 }
