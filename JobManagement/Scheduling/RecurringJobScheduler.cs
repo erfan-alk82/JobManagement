@@ -21,9 +21,10 @@ internal sealed class RecurringJobScheduler : BackgroundService
     private static readonly TimeSpan ErrorDelay = TimeSpan.FromSeconds(5);
 
     /// <summary>
-    ///     A run is never skipped because of polling or a short store outage, even without a catch-up window.
+    ///     Up to this long after the last successful check, every run since then is enqueued. A slow poll or a short
+    ///     store outage therefore loses nothing. After a longer gap only the latest run is made up for.
     /// </summary>
-    private static readonly TimeSpan MinimumTolerance = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan MaximumGap = TimeSpan.FromMinutes(1);
 
     private readonly IClock _clock;
     private readonly IJobEventSink _events;
@@ -68,7 +69,7 @@ internal sealed class RecurringJobScheduler : BackgroundService
         {
             try
             {
-                await EnqueueIfDueAsync(entry, cancellationToken).ConfigureAwait(false);
+                await EnqueueDueAsync(entry, cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -107,35 +108,62 @@ internal sealed class RecurringJobScheduler : BackgroundService
         return catchUpWindow >= nowUtc - DateTimeOffset.UnixEpoch ? DateTimeOffset.UnixEpoch : nowUtc - catchUpWindow;
     }
 
-    private async Task EnqueueIfDueAsync(Entry entry, CancellationToken cancellationToken)
+    private async Task EnqueueDueAsync(Entry entry, CancellationToken cancellationToken)
     {
         DateTimeOffset now = _clock.UtcNow;
-        DateTimeOffset? due = entry.Job.GetLatestOccurrence(entry.CheckedUntilUtc, now);
-        if (due is null)
+        if (entry.IsStarting || now - entry.CheckedUntilUtc > MaximumGap)
+        {
+            await CatchUpAsync(entry, now, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            foreach (DateTimeOffset occurrence in entry.Job.GetOccurrences(entry.CheckedUntilUtc, now))
+            {
+                await EnqueueAsync(entry, occurrence, now, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        // Only now, so that everything is tried again after an error; runs that were enqueued already keep their id.
+        // This also follows a clock that was set back.
+        entry.CheckedUntilUtc = now;
+        entry.IsStarting = false;
+    }
+
+    /// <summary>
+    ///     Makes up for the time this process was down, asleep or without its store: only the latest run counts.
+    /// </summary>
+    private async Task CatchUpAsync(Entry entry, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        DateTimeOffset? latest = entry.Job.GetLatestOccurrence(entry.CheckedUntilUtc, now);
+        if (latest is null)
         {
             return;
         }
 
-        // Relevant after a long store outage, or when the computer was asleep.
-        TimeSpan tolerance = entry.Job.CatchUpWindow > MinimumTolerance ? entry.Job.CatchUpWindow : MinimumTolerance;
-        if (now - due.Value > tolerance)
+        TimeSpan tolerance = entry.Job.CatchUpWindow > MaximumGap ? entry.Job.CatchUpWindow : MaximumGap;
+        if (now - latest.Value > tolerance)
         {
-            _logger.LogWarning("Recurring job {Name} skipped its run at {Occurrence:O}.", entry.Job.Name, due.Value);
-            entry.CheckedUntilUtc = due.Value;
+            _logger.LogWarning("Recurring job {Name} skipped its run at {Occurrence:O}.", entry.Job.Name, latest.Value);
             return;
         }
 
+        await EnqueueAsync(entry, latest.Value, now, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task EnqueueAsync(
+        Entry entry,
+        DateTimeOffset occurrence,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
         Job job = JobFactory.Create(entry.Request, now) with
         {
-            Id = entry.Job.GetJobId(due.Value),
+            Id = entry.Job.GetJobId(occurrence),
         };
         if (await _store.TryCreateAsync(job, cancellationToken).ConfigureAwait(false))
         {
-            _events.Emit(job.Id, "job.enqueued", now, $"recurring={entry.Job.Name} occurrence={due.Value:O}");
+            _events.Emit(job.Id, "job.enqueued", now, $"recurring={entry.Job.Name} occurrence={occurrence:O}");
         }
-
-        // Only now, so that a failed run is tried again.
-        entry.CheckedUntilUtc = due.Value;
     }
 
     private sealed class Entry(RecurringJob job, EnqueueJobRequest request, DateTimeOffset checkedUntilUtc)
@@ -145,5 +173,7 @@ internal sealed class RecurringJobScheduler : BackgroundService
         public EnqueueJobRequest Request => request;
 
         public DateTimeOffset CheckedUntilUtc { get; set; } = checkedUntilUtc;
+
+        public bool IsStarting { get; set; } = true;
     }
 }

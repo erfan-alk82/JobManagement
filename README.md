@@ -110,9 +110,9 @@ builder.Services.AddRecurringJob("nightly-report", "0 2 * * *", new BuildReport(
 The cron expression has five fields, or six with seconds in front. The payload needs a handler like any other job.
 
 - **Several processes:** register the job in each of them. Every run is enqueued only once if they share a store.
-- **Downtime:** if no process was up at the time of a run, the latest one missed within `CatchUpWindow` is enqueued at
-  the next start. Keep finished jobs in your store for longer than that, otherwise a run can be repeated. The in-memory
-  store forgets them on restart.
+- **Downtime:** if no process was up at the time of a run, or the store was down for more than a minute, only the latest
+  run missed within `CatchUpWindow` is enqueued afterwards. Keep finished jobs in your store for longer than that,
+  otherwise a run can be repeated. The in-memory store forgets them on restart.
 - **Overlap:** a run starts even if the previous one is still going.
 - **Finding runs:** they have the tag `recurring-job` with the name of the recurring job.
 
@@ -126,7 +126,8 @@ The cron expression has five fields, or six with seconds in front. The payload n
 - **Scoped services just work.** Every attempt gets its own dependency injection scope, so you can inject a `DbContext`.
 
 Handlers registered with `AddJobHandler<THandler>()` (classes based on `IJobHandler` or `JobHandler<TPayload>`) are
-singletons instead. They choose their job type at runtime and can return `JobExecutionResult.Fail(...)`.
+singletons instead. They choose their job type at runtime and can return `JobExecutionResult.Fail(...)`. A job type
+cannot have both kinds of handler.
 
 A host shutdown counts as a failed attempt, so a job with `RetryPolicy.NoRetry` that is interrupted is dead-lettered
 instead of silently running twice.

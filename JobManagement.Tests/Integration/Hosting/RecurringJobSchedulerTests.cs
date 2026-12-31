@@ -151,6 +151,61 @@ public sealed class RecurringJobSchedulerTests : IDisposable
     }
 
     [Fact]
+    public async Task SlowPollingShouldNotLoseRuns()
+    {
+        RecurringJobScheduler scheduler = StartProcess(o => o.CatchUpWindow = TimeSpan.Zero, "* * * * * *");
+        await scheduler.EnqueueDueAsync(CancellationToken.None);
+
+        for (int i = 0; i < 4; i++)
+        {
+            _clock.Advance(TimeSpan.FromSeconds(2.5));
+            await scheduler.EnqueueDueAsync(CancellationToken.None);
+        }
+
+        (await GetJobsAsync()).Should().HaveCount(10);
+    }
+
+    [Fact]
+    public async Task ShortOutagesShouldNotLoseRunsAndLongOnesShouldKeepTheLatest()
+    {
+        RecurringJobScheduler scheduler = StartProcess(cron: "*/10 * * * * *");
+        await scheduler.EnqueueDueAsync(CancellationToken.None);
+        int before = (await GetJobsAsync()).Count;
+
+        await FailUntilAsync(TimeSpan.FromSeconds(50));
+        await scheduler.EnqueueDueAsync(CancellationToken.None);
+        (await GetJobsAsync()).Should().HaveCount(before + 5);
+
+        await FailUntilAsync(TimeSpan.FromMinutes(3));
+        await scheduler.EnqueueDueAsync(CancellationToken.None);
+        (await GetJobsAsync()).Should().HaveCount(before + 6);
+
+        async Task FailUntilAsync(TimeSpan duration)
+        {
+            _store.IsDown = true;
+            _clock.Advance(duration);
+            (await scheduler.EnqueueDueAsync(CancellationToken.None)).Should().BeFalse();
+            _store.IsDown = false;
+        }
+    }
+
+    [Fact]
+    public async Task ACorrectedClockShouldNotLoseOrRepeatRuns()
+    {
+        RecurringJobScheduler scheduler = StartProcess();
+        _clock.Set(Midnight.AddHours(3));
+        await scheduler.EnqueueDueAsync(CancellationToken.None);
+
+        _clock.Set(Midnight.AddHours(1));
+        await scheduler.EnqueueDueAsync(CancellationToken.None);
+        _clock.Set(Midnight.AddHours(2));
+        await scheduler.EnqueueDueAsync(CancellationToken.None);
+        await scheduler.EnqueueDueAsync(CancellationToken.None);
+
+        (await GetJobsAsync()).Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task HostShouldRunRecurringJobs()
     {
         var handled = new TaskCompletionSource<Report>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -173,7 +228,9 @@ public sealed class RecurringJobSchedulerTests : IDisposable
         host.Services.GetServices<IHostedService>().OfType<RecurringJobScheduler>().Should().ContainSingle();
     }
 
-    private RecurringJobScheduler StartProcess(Action<RecurringJobOptions> configure = null)
+    private RecurringJobScheduler StartProcess(
+        Action<RecurringJobOptions> configure = null,
+        string cron = "0 2 * * *")
     {
         ServiceProvider process = new ServiceCollection()
             .AddSingleton<IClock>(_clock)
@@ -181,7 +238,7 @@ public sealed class RecurringJobSchedulerTests : IDisposable
             .AddSingleton<IJobStore>(_store)
             .AddSingleton<ILogger<RecurringJobScheduler>>(new TestLogger<RecurringJobScheduler>())
             .AddJobManagement()
-            .AddRecurringJob("report", "0 2 * * *", new Report("full"), configure)
+            .AddRecurringJob("report", cron, new Report("full"), configure)
             .BuildServiceProvider();
         _processes.Add(process);
         return process.GetServices<IHostedService>().OfType<RecurringJobScheduler>().Single();

@@ -6,11 +6,16 @@ using Microsoft.Extensions.DependencyInjection;
 namespace JobManagement.Execution;
 
 /// <summary>
+///     Marks handlers that were registered for a payload type.
+/// </summary>
+internal interface ITypedJobHandler : IJobHandler;
+
+/// <summary>
 ///     Runs an <see cref="IJobHandler{TPayload}" /> in a new dependency injection scope for every attempt.
 /// </summary>
 internal sealed class ScopedJobHandler<TPayload, THandler>(
     IServiceScopeFactory scopes,
-    IJobPayloadSerializer serializer) : IJobHandler
+    IJobPayloadSerializer serializer) : ITypedJobHandler
     where TPayload : notnull
     where THandler : class, IJobHandler<TPayload>
 {

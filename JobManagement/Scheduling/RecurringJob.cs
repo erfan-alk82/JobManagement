@@ -47,6 +47,17 @@ internal sealed class RecurringJob(
     }
 
     /// <summary>
+    ///     Gets every run after <paramref name="afterUtc" /> and up to <paramref name="untilUtc" />.
+    /// </summary>
+    /// <returns>The times of the runs; none if the clock was set back in between.</returns>
+    public IEnumerable<DateTimeOffset> GetOccurrences(DateTimeOffset afterUtc, DateTimeOffset untilUtc)
+    {
+        return afterUtc >= untilUtc
+            ? []
+            : _cron.GetOccurrences(afterUtc, untilUtc, options.TimeZone, fromInclusive: false, toInclusive: true);
+    }
+
+    /// <summary>
     ///     Gets the latest run after <paramref name="afterUtc" /> and up to <paramref name="untilUtc" />.
     /// </summary>
     /// <returns>The time of the run, or null if there is none.</returns>
@@ -68,7 +79,7 @@ internal sealed class RecurringJob(
             start = Later(afterUtc, untilUtc - lookBack);
         }
 
-        return _cron.GetOccurrences(start, untilUtc, options.TimeZone, fromInclusive: false, toInclusive: true).Last();
+        return GetOccurrences(start, untilUtc).Last();
     }
 
     /// <summary>

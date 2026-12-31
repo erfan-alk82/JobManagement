@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using JobManagement.Abstractions.Execution;
+using JobManagement.Abstractions.Handlers;
 using JobManagement.Abstractions.Persistence;
 using JobManagement.DependencyInjection;
 using JobManagement.Domain.Enums;
@@ -84,6 +85,21 @@ public sealed class ScopedHandlerTests
             .Should().Throw<ArgumentException>().WithMessage("*work*[JobType]*");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ASingletonHandlerForTheSameJobTypeShouldBeRejected(bool singletonFirst)
+    {
+        IServiceCollection services = new ServiceCollection().AddJobManagement().AddInMemoryJobStore();
+        services = singletonFirst
+            ? services.AddJobHandler<SingletonWorkHandler>().AddJobHandler<Work, OtherWorkHandler>()
+            : services.AddJobHandler<Work, OtherWorkHandler>().AddJobHandler<SingletonWorkHandler>();
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        FluentActions.Invoking(() => provider.GetRequiredService<IJobEngine>())
+            .Should().Throw<ArgumentException>().WithMessage("*'Work'*");
+    }
+
     private static ServiceProvider CreateProvider(AttemptLog log)
     {
         return new ServiceCollection()
@@ -138,6 +154,16 @@ public sealed class ScopedHandlerTests
             {
                 throw new InvalidOperationException("planned");
             }
+        }
+    }
+
+    private sealed class SingletonWorkHandler : IJobHandler
+    {
+        public string Type => "Work";
+
+        public Task<JobExecutionResult> HandleAsync(Job job, CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(JobExecutionResult.Success());
         }
     }
 

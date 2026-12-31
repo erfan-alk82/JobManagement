@@ -1,3 +1,4 @@
+using JobManagement.Execution;
 using System.Diagnostics.CodeAnalysis;
 
 namespace JobManagement.Abstractions.Handlers;
@@ -28,7 +29,15 @@ public sealed class InMemoryJobHandlerRegistry : IJobHandlerRegistry
                 throw new ArgumentException("Handler type cannot be null/empty.", nameof(handlers));
             }
 
-            _handlers[h.Type.Trim()] = h;
+            string type = h.Type.Trim();
+
+            // Other duplicates stay allowed, the last one wins: applications may rely on that since 1.0.
+            if (_handlers.TryGetValue(type, out IJobHandler? other) && (h is ITypedJobHandler || other is ITypedJobHandler))
+            {
+                throw new ArgumentException($"The job type '{type}' has more than one handler.", nameof(handlers));
+            }
+
+            _handlers[type] = h;
         }
     }
 
