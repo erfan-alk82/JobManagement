@@ -38,6 +38,34 @@ public sealed class RegistrationTests
             .Should().ThrowAsync<NotSupportedException>().WithMessage("*PostgreSQL and SQL Server*InMemory*");
     }
 
+    [Fact]
+    public async Task EnqueueOnSaveShouldExplainAMissingJobTable()
+    {
+        await using ServiceProvider services = CreateServices<ContextWithoutJobs>();
+        using IServiceScope scope = services.CreateScope();
+        ContextWithoutJobs context = scope.ServiceProvider.GetRequiredService<ContextWithoutJobs>();
+        IJobClient jobs = services.GetRequiredService<IJobClient>();
+
+        FluentActions.Invoking(() => jobs.EnqueueOnSave(context, new Ping()))
+            .Should().Throw<InvalidOperationException>().WithMessage("*AddJobManagement()*OnModelCreating*");
+    }
+
+    [Fact]
+    public async Task EnqueueOnSaveShouldRejectMissingArguments()
+    {
+        await using ServiceProvider services = CreateServices<TestContext>();
+        using IServiceScope scope = services.CreateScope();
+        TestContext context = scope.ServiceProvider.GetRequiredService<TestContext>();
+        IJobClient jobs = services.GetRequiredService<IJobClient>();
+
+        FluentActions.Invoking(() => ((IJobClient)null).EnqueueOnSave(context, new Ping()))
+            .Should().Throw<ArgumentNullException>().WithParameterName("jobs");
+        FluentActions.Invoking(() => jobs.EnqueueOnSave(null, new Ping()))
+            .Should().Throw<ArgumentNullException>().WithParameterName("context");
+        FluentActions.Invoking(() => jobs.EnqueueOnSave<Ping>(context, null))
+            .Should().Throw<ArgumentNullException>().WithParameterName("payload");
+    }
+
     private static ServiceProvider CreateServices<TContext>()
         where TContext : DbContext
     {
@@ -47,4 +75,6 @@ public sealed class RegistrationTests
             .AddEntityFrameworkCoreJobStore<TContext>()
             .BuildServiceProvider(validateScopes: true);
     }
+
+    private sealed record Ping(int Number = 1);
 }

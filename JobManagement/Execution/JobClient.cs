@@ -2,6 +2,7 @@ using JobManagement.Abstractions.Clock;
 using JobManagement.Abstractions.Execution;
 using JobManagement.Abstractions.Serialization;
 using JobManagement.Domain.Identifiers;
+using JobManagement.Domain.Models;
 using JobManagement.Domain.Requests;
 using JobManagement.Domain.Results;
 
@@ -19,13 +20,29 @@ internal sealed class JobClient(IJobEngine engine, IJobPayloadSerializer seriali
         CancellationToken cancellationToken = default)
         where TPayload : notnull
     {
+        EnqueueJobResult result = await engine
+            .EnqueueAsync(CreateRequest(payload, options), cancellationToken)
+            .ConfigureAwait(false);
+        return result.JobId;
+    }
+
+    /// <inheritdoc />
+    public Job CreateJob<TPayload>(TPayload payload, EnqueueOptions? options = null)
+        where TPayload : notnull
+    {
+        return JobFactory.Create(CreateRequest(payload, options), clock.UtcNow);
+    }
+
+    private EnqueueJobRequest CreateRequest<TPayload>(TPayload payload, EnqueueOptions? options)
+        where TPayload : notnull
+    {
         options ??= new EnqueueOptions();
         if (options is { Delay: not null, RunAtUtc: not null })
         {
             throw new ArgumentException("Set either Delay or RunAtUtc, not both.", nameof(options));
         }
 
-        var request = new EnqueueJobRequest(TypedPayload.Create(payload, serializer))
+        return new EnqueueJobRequest(TypedPayload.Create(payload, serializer))
         {
             RunAtUtc = options.Delay is { } delay ? clock.UtcNow.Add(delay) : options.RunAtUtc,
             Priority = options.Priority,
@@ -35,8 +52,5 @@ internal sealed class JobClient(IJobEngine engine, IJobPayloadSerializer seriali
             DisplayName = options.DisplayName,
             Tags = options.Tags,
         };
-
-        EnqueueJobResult result = await engine.EnqueueAsync(request, cancellationToken).ConfigureAwait(false);
-        return result.JobId;
     }
 }

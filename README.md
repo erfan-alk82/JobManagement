@@ -133,6 +133,9 @@ JobId id = await jobs.EnqueueAsync(new SendEmail("ada@example.com", "Hello"), ne
 });
 ```
 
+With the database store, `jobs.EnqueueOnSave(db, payload)` enqueues a job in the same transaction as your own changes. See
+[Jobs in your transaction](https://github.com/erfan-alk82/JobManagement/blob/main/docs/entity-framework-core.md#jobs-in-your-transaction).
+
 Jobs are stored under the class name of the payload, here `SendEmail`. Put `[JobType("send-email")]` on the payload to
 choose the name yourself; then you can rename the class without losing stored jobs.
 

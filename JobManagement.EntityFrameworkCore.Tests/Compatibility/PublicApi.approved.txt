@@ -1,5 +1,10 @@
 namespace JobManagement.EntityFrameworkCore
 {
+    public static class JobClientExtensions
+    {
+        public static JobManagement.Domain.Identifiers.JobId EnqueueOnSave<TPayload>(this JobManagement.IJobClient jobs, Microsoft.EntityFrameworkCore.DbContext context, TPayload payload, JobManagement.EnqueueOptions? options = null)
+            where TPayload :  notnull { }
+    }
     public sealed class JobRecord
     {
         public string? CorrelationId { get; }

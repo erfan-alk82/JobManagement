@@ -41,8 +41,55 @@ dotnet ef database update
 
 You can rename the table and its columns, except `ReadyAtUtc`: the filter of an index refers to it by that name.
 
-The store opens a context of its own for each operation. Enqueueing a job is therefore not part of a transaction or of
-unsaved changes in your context: enqueue it after your own changes are saved.
+The store opens a context of its own for each operation, so `EnqueueAsync` is not part of a transaction or of unsaved
+changes in your context. Use `EnqueueOnSave` for that.
+
+## Jobs in your transaction
+
+If the application crashes after it saved an order but before it enqueued the job, the job is lost. `EnqueueOnSave` adds
+the job to your own context instead, so both are stored by the same `SaveChangesAsync`, or neither is:
+
+```csharp
+using JobManagement.EntityFrameworkCore;
+
+order.Status = OrderStatus.Paid;
+jobs.EnqueueOnSave(db, new SendReceipt(order.Id));   // jobs is the IJobClient, db your DbContext
+await db.SaveChangesAsync();
+```
+
+If the database generates the id of a new row, you only know it after saving. Use a transaction then:
+
+```csharp
+await using var transaction = await db.Database.BeginTransactionAsync();
+
+db.Orders.Add(order);
+await db.SaveChangesAsync();                              // order.Id is known from here on
+
+jobs.EnqueueOnSave(db, new SendConfirmation(order.Id));
+await db.SaveChangesAsync();
+await transaction.CommitAsync();
+```
+
+If saving fails, the job stays pending in the context, like any other change. Before you try again, clear the context or use
+a new one, otherwise the job is enqueued twice. With `EnableRetryOnFailure`, which wants your own transactions to run in an
+execution strategy, that looks like this:
+
+```csharp
+await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+{
+    db.ChangeTracker.Clear();   // forget what a failed attempt left behind
+    await using var transaction = await db.Database.BeginTransactionAsync();
+    // load, change, SaveChangesAsync, EnqueueOnSave, SaveChangesAsync and CommitAsync as above
+});
+```
+
+- Workers see the job once the transaction is committed, and take other jobs in the meantime. Keep transactions short: SQL
+  Server can lock the whole table if one of them adds thousands of jobs.
+- It works in handlers too: save the result of one job together with the next job. The handler must still be able to run
+  twice, because the current job is marked as done after that.
+- The context must use the same database and job table as the store of your workers. This is not checked: workers never see
+  jobs that were saved elsewhere.
+- The event `job.enqueued` is not emitted, because only your application knows whether its transaction was committed.
 
 ## Several workers
 

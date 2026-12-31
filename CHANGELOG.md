@@ -3,6 +3,16 @@
 Notable changes for users of the package. Every published version also has a
 [GitHub release](https://github.com/erfan-alk82/JobManagement/releases) with its commits.
 
+## 1.3.0
+
+### Added
+
+- `jobs.EnqueueOnSave(db, payload)` in `JobManagement.EntityFrameworkCore`: enqueues a job in the same transaction as your
+  own changes, so either both are stored or neither is. See
+  [Jobs in your transaction](docs/entity-framework-core.md#jobs-in-your-transaction).
+- `IJobClient.CreateJob` creates a job without storing it, so that other stores can offer the same. It has a default
+  implementation that throws a `NotSupportedException`.
+
 ## 1.2.0
 
 ### Added

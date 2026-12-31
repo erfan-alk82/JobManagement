@@ -116,9 +116,51 @@ public sealed class JobClientTests : IDisposable
             .Should().ThrowAsync<ArgumentException>().WithMessage("*[JobType]*");
     }
 
+    [Fact]
+    public async Task CreateJobShouldReturnTheJobThatEnqueueWouldStore()
+    {
+        var options = new EnqueueOptions { Delay = TimeSpan.FromMinutes(10), CorrelationId = "order-42" };
+
+        Job created = Client.CreateJob(new Greeting("Ada"), options);
+        Job enqueued = await GetAsync(await Client.EnqueueAsync(new Greeting("Ada"), options));
+
+        created.Should().BeEquivalentTo(enqueued, o => o.Excluding(j => j.Id));
+        (await GetAsync(created.Id)).Should().BeNull("the job is only created, not stored");
+    }
+
+    [Fact]
+    public void CreateJobShouldRejectWhatEnqueueRejects()
+    {
+        var options = new EnqueueOptions { Delay = TimeSpan.FromMinutes(1), RunAtUtc = _clock.UtcNow };
+
+        FluentActions.Invoking(() => Client.CreateJob(new Greeting("Ada"), options))
+            .Should().Throw<ArgumentException>().WithParameterName("options");
+        FluentActions.Invoking(() => Client.CreateJob<Greeting>(null)).Should().Throw<ArgumentNullException>();
+    }
+
+    [Fact]
+    public void ClientsWrittenForOlderVersionsShouldStillCompile()
+    {
+        IJobClient client = new OlderClient();
+
+        FluentActions.Invoking(() => client.CreateJob(new Greeting("Ada")))
+            .Should().Throw<NotSupportedException>().WithMessage("*OlderClient*CreateJob*");
+    }
+
     private Task<Job> GetAsync(JobId id)
     {
         return _provider.GetRequiredService<IJobStore>().GetAsync(id);
+    }
+
+    private sealed class OlderClient : IJobClient
+    {
+        public Task<JobId> EnqueueAsync<TPayload>(
+            TPayload payload,
+            EnqueueOptions options = null,
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(JobId.New());
+        }
     }
 
     private sealed record Greeting(string Name);

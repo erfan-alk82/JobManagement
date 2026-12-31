@@ -352,6 +352,8 @@ namespace JobManagement
     }
     public interface IJobClient
     {
+        JobManagement.Domain.Models.Job CreateJob<TPayload>(TPayload payload, JobManagement.EnqueueOptions? options = null)
+            where TPayload :  notnull;
         System.Threading.Tasks.Task<JobManagement.Domain.Identifiers.JobId> EnqueueAsync<TPayload>(TPayload payload, JobManagement.EnqueueOptions? options = null, System.Threading.CancellationToken cancellationToken = default)
             where TPayload :  notnull;
     }
