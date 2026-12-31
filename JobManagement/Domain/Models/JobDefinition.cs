@@ -1,4 +1,4 @@
-﻿using JobManagement.Domain.Enums;
+using JobManagement.Domain.Enums;
 using JobManagement.Domain.ValueObjects;
 
 namespace JobManagement.Domain.Models;
@@ -10,7 +10,6 @@ public sealed record JobDefinition
 {
     /// <summary>
     ///     Initializes a new instance of the <see cref="JobDefinition" /> class.
-    ///     Creates a new <see cref="JobDefinition" />.
     /// </summary>
     /// <param name="payload">Job payload.</param>
     /// <exception cref="ArgumentNullException">If <paramref name="payload" /> is null.</exception>
@@ -20,27 +19,27 @@ public sealed record JobDefinition
     }
 
     /// <summary>
-    ///     Gets Payload describing the job work.
+    ///     Gets the payload describing the job work.
     /// </summary>
     public JobPayload Payload { get; init; }
 
     /// <summary>
-    ///     Gets Priority used for job ordering.
+    ///     Gets or sets the priority used for job ordering.
     /// </summary>
     public JobPriority Priority { get; set; } = JobPriority.Normal;
 
     /// <summary>
-    ///     Gets Retry policy used when a job fails.
+    ///     Gets or sets the retry policy used when a job fails.
     /// </summary>
     public RetryPolicy RetryPolicy { get; set; } = RetryPolicy.Default;
 
     /// <summary>
-    ///     Gets Optional timeout for a single attempt.
+    ///     Gets the optional timeout for a single attempt.
     /// </summary>
     public TimeSpan? AttemptTimeout { get; init; }
 
     /// <summary>
-    ///     Gets  Optional name (human-friendly).
+    ///     Gets the optional name (human-friendly).
     /// </summary>
     public string DisplayName { get; init; }
 }

@@ -1,4 +1,4 @@
-﻿using JobManagement.Domain.Enums;
+using JobManagement.Domain.Enums;
 
 namespace JobManagement.Domain.Models;
 
@@ -28,28 +28,28 @@ public sealed record JobState
     public DateTimeOffset? RunAtUtc { get; set; }
 
     /// <summary>
-    ///     Gets or sets Attempt history (ordered).
+    ///     Gets or sets the attempt history (ordered).
     /// </summary>
     public IReadOnlyList<JobAttempt> Attempts { get; set; } = [];
 
     /// <summary>
-    ///     Gets or sets Optional correlation id from the caller (e.g., request id / trace id).
+    ///     Gets or sets the optional correlation id from the caller (e.g., request id / trace id).
     /// </summary>
     public string CorrelationId { get; set; }
 
     /// <summary>
-    ///     Gets or sets   Optional arbitrary tags/labels for searching.
+    ///     Gets or sets the optional arbitrary tags/labels for searching.
     /// </summary>
     public IReadOnlyDictionary<string, string> Tags { get; set; } =
         new Dictionary<string, string>();
 
     /// <summary>
-    ///     Gets Total attempts so far.
+    ///     Gets the total attempts so far.
     /// </summary>
     public int AttemptCount => Attempts.Count;
 
     /// <summary>
-    ///     Gets Returns the last attempt if exists.
+    ///     Gets the last attempt, or null if the job never ran.
     /// </summary>
     public JobAttempt LastAttempt => Attempts.Count == 0 ? null : Attempts[^1];
 }

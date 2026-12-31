@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using JobManagement.Domain.Enums;
 using JobManagement.Domain.Models;
 using JobManagement.Domain.ValueObjects;

@@ -1,4 +1,4 @@
-﻿using JobManagement.Domain.Enums;
+using JobManagement.Domain.Enums;
 
 namespace JobManagement.Domain.Requests;
 
@@ -9,42 +9,42 @@ namespace JobManagement.Domain.Requests;
 public sealed record JobQuery
 {
     /// <summary>
-    ///     Gets Optional status filter.
+    ///     Gets the optional status filter.
     /// </summary>
     public IReadOnlyCollection<JobStatus> Statuses { get; init; }
 
     /// <summary>
-    ///     Gets Optional payload type filter.
+    ///     Gets the optional payload type filter.
     /// </summary>
     public IReadOnlyCollection<string> Types { get; init; }
 
     /// <summary>
-    ///     Gets Optional correlation id filter.
+    ///     Gets the optional correlation id filter.
     /// </summary>
     public string CorrelationId { get; init; }
 
     /// <summary>
-    ///     Gets Optional tag filters (must match all provided key/value pairs).
+    ///     Gets the optional tag filters (must match all provided key/value pairs).
     /// </summary>
     public IReadOnlyDictionary<string, string> Tags { get; init; }
 
     /// <summary>
-    ///     Gets Optional created-from filter (UTC).
+    ///     Gets the optional created-from filter (UTC).
     /// </summary>
     public DateTimeOffset? CreatedFromUtc { get; init; }
 
     /// <summary>
-    ///     Gets Optional created-to filter (UTC).
+    ///     Gets the optional created-to filter (UTC).
     /// </summary>
     public DateTimeOffset? CreatedToUtc { get; init; }
 
     /// <summary>
-    ///     Gets Paging size (default: 50).
+    ///     Gets the paging size (default: 50).
     /// </summary>
     public int PageSize { get; init; } = 50;
 
     /// <summary>
-    ///     Gets Paging continuation token (storage-defined).
+    ///     Gets the paging continuation token (storage-defined).
     /// </summary>
     public string ContinuationToken { get; init; }
 }

@@ -1,4 +1,6 @@
-﻿namespace JobManagement.Domain.Identifiers;
+using System.Text.Json.Serialization;
+
+namespace JobManagement.Domain.Identifiers;
 
 /// <summary>
 ///     Strongly-typed identifier for a job.
@@ -7,10 +9,10 @@ public readonly record struct JobId
 {
     /// <summary>
     ///     Initializes a new instance of the <see cref="JobId" /> struct.
-    ///     Creates a new <see cref="JobId" />.
     /// </summary>
     /// <param name="value">The underlying GUID value.</param>
     /// <exception cref="ArgumentException">Thrown when <paramref name="value" /> is empty.</exception>
+    [JsonConstructor]
     public JobId(Guid value)
     {
         if (value == Guid.Empty)
@@ -29,7 +31,7 @@ public readonly record struct JobId
     /// <summary>
     ///     Creates a new random <see cref="JobId" />.
     /// </summary>
-    /// <returns>Return Guid. </returns>
+    /// <returns>The new identifier.</returns>
     public static JobId New()
     {
         return new JobId(Guid.NewGuid());
@@ -44,7 +46,7 @@ public readonly record struct JobId
     /// <summary>
     ///     Tries to parse a string into a <see cref="JobId" />.
     /// </summary>
-    /// <returns>Boolean value. </returns>
+    /// <returns>True if parsing succeeded.</returns>
     public static bool TryParse(string value, out JobId jobId)
     {
         jobId = default;

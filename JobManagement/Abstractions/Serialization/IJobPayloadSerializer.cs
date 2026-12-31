@@ -1,4 +1,4 @@
-﻿namespace JobManagement.Abstractions.Serialization;
+namespace JobManagement.Abstractions.Serialization;
 
 /// <summary>
 ///     Provides an abstraction for serializing and deserializing job payload bodies.

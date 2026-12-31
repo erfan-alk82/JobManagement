@@ -1,4 +1,4 @@
-﻿namespace JobManagement.Domain.ValueObjects;
+namespace JobManagement.Domain.ValueObjects;
 
 /// <summary>
 ///     Defines retry behavior for a job.
@@ -68,11 +68,9 @@ public sealed record RetryPolicy(
 
         int exponent = nextAttemptNumber - 2; // 0,1,2...
         long factor = 1L << Math.Min(exponent, 30); // cap shifts to avoid overflow
-        long rawTicks = BaseDelay.Ticks * factor;
-
-        // avoid overflow to TimeSpan
-        long safeTicks = rawTicks < 0 ? long.MaxValue : rawTicks;
-        var delay = new TimeSpan(Math.Min(safeTicks, TimeSpan.MaxValue.Ticks));
+        TimeSpan delay = BaseDelay.Ticks > TimeSpan.MaxValue.Ticks / factor
+            ? TimeSpan.MaxValue
+            : new TimeSpan(BaseDelay.Ticks * factor);
 
         return Clamp(delay, TimeSpan.Zero, MaxDelay);
     }
@@ -111,8 +109,11 @@ public sealed record RetryPolicy(
     /// </returns>
     private static TimeSpan Clamp(TimeSpan value, TimeSpan min, TimeSpan max)
     {
-        if (value < min) return min;
-        if (max > TimeSpan.Zero && value > max) return max;
-        return value;
+        if (value < min)
+        {
+            return min;
+        }
+
+        return max > TimeSpan.Zero && value > max ? max : value;
     }
 }

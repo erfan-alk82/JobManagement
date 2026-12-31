@@ -1,4 +1,4 @@
-﻿using JobManagement.Abstractions.Execution;
+using JobManagement.Abstractions.Execution;
 using JobManagement.Domain.Enums;
 using JobManagement.Domain.Requests;
 using JobManagement.Domain.ValueObjects;

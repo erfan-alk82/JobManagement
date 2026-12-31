@@ -1,4 +1,4 @@
-﻿using JobManagement.Abstractions.Handlers;
+using JobManagement.Abstractions.Handlers;
 using JobManagement.Domain.Models;
 
 namespace JobManagement.Tests.Integration.Engine;

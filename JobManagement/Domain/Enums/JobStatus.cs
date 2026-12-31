@@ -1,4 +1,4 @@
-﻿namespace JobManagement.Domain.Enums;
+namespace JobManagement.Domain.Enums;
 
 /// <summary>
 ///     Represents the lifecycle state of a job.

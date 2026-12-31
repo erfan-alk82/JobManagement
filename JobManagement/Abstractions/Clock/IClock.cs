@@ -1,4 +1,4 @@
-﻿namespace JobManagement.Abstractions.Clock;
+namespace JobManagement.Abstractions.Clock;
 
 /// <summary>
 ///     Provides the current time. Useful for testability and deterministic behavior.

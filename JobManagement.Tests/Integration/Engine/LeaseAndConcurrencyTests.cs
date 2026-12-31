@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using JobManagement.Abstractions.Clock;
 using JobManagement.Abstractions.Execution;
 using JobManagement.Abstractions.Handlers;

@@ -1,4 +1,4 @@
-﻿using JobManagement.Domain.Identifiers;
+using JobManagement.Domain.Identifiers;
 
 namespace JobManagement.Domain.Models;
 
@@ -8,12 +8,12 @@ namespace JobManagement.Domain.Models;
 public sealed record JobAttempt
 {
     /// <summary>
-    ///     Gets Unique run id for this attempt.
+    ///     Gets the unique run id for this attempt.
     /// </summary>
     public JobRunId RunId { get; init; }
 
     /// <summary>
-    ///     Gets Attempt number (1-based).
+    ///     Gets the attempt number (1-based).
     /// </summary>
     public int AttemptNumber { get; init; }
 
@@ -40,7 +40,7 @@ public sealed record JobAttempt
     /// <summary>
     ///     Creates a started attempt instance.
     /// </summary>
-    /// <returns>Return Start JubAttempt. </returns>
+    /// <returns>The started attempt.</returns>
     public static JobAttempt Start(int attemptNumber, DateTimeOffset startedAtUtc)
     {
         return new JobAttempt
@@ -54,7 +54,7 @@ public sealed record JobAttempt
     /// <summary>
     ///     Marks the attempt as succeeded.
     /// </summary>
-    /// <returns>Return Succeed JubAttempt. </returns>
+    /// <returns>The succeeded attempt.</returns>
     public JobAttempt Succeed(DateTimeOffset finishedAtUtc)
     {
         return this with
@@ -68,7 +68,7 @@ public sealed record JobAttempt
     /// <summary>
     ///     Marks the attempt as failed.
     /// </summary>
-    /// <returns>Return Fail JubAttempt. </returns>
+    /// <returns>The failed attempt.</returns>
     public JobAttempt Fail(DateTimeOffset finishedAtUtc, string error, string errorDetails = null)
     {
         return this with

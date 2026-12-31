@@ -1,18 +1,19 @@
-﻿using JobManagement.Abstractions.Clock;
+using JobManagement.Abstractions.Clock;
 using JobManagement.Abstractions.Persistence;
 using JobManagement.Domain.Enums;
 using JobManagement.Domain.Identifiers;
 using JobManagement.Domain.Models;
 using JobManagement.Domain.Requests;
 using JobManagement.Domain.Results;
-using System.Collections.Concurrent;
+using System.Globalization;
 
 namespace JobManagement.Stores.InMemory;
 
 /// <summary>
 ///     In-memory implementation of <see cref="IJobStore" />.
 ///     Intended for demos, tests, and local development.
-///     Not suitable for distributed or multiprocess production usage.
+///     Not suitable for distributed or multiprocess production usage: jobs are lost when the process exits,
+///     and finished jobs are kept until then.
 /// </summary>
 /// <remarks>
 ///     Initializes a new instance of the <see cref="InMemoryJobStore" /> class.
@@ -25,26 +26,39 @@ public sealed class InMemoryJobStore(
 {
     private readonly IClock _clock = clock ?? throw new ArgumentNullException(nameof(clock));
 
-    private readonly ConcurrentDictionary<JobId, Job> _jobs = new();
-    private readonly ConcurrentDictionary<JobId, LeaseEntry> _leases = new();
+    // Every operation takes this lock: selecting a job and leasing it must be a single atomic step.
+    private readonly Lock _gate = new();
+    private readonly Dictionary<JobId, Job> _jobs = [];
+    private readonly Dictionary<JobId, LeaseEntry> _leases = [];
+    private DateTimeOffset _lastLeaseCleanupUtc;
 
+    /// <summary>
+    ///     Gets the options this store was created with.
+    /// </summary>
     public InMemoryJobStoreOptions Options { get; } = options ?? new InMemoryJobStoreOptions();
 
+    /// <inheritdoc />
     public Task<Job> GetAsync(JobId jobId, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        _jobs.TryGetValue(jobId, out Job job);
-        return Task.FromResult(job);
+        lock (_gate)
+        {
+            return Task.FromResult(_jobs.GetValueOrDefault(jobId));
+        }
     }
 
     /// <inheritdoc />
     public Task CreateAsync(Job job, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(job);
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (!_jobs.TryAdd(job.Id, job))
+        lock (_gate)
         {
-            throw new InvalidOperationException($"Job with id '{job.Id}' already exists.");
+            if (!_jobs.TryAdd(job.Id, job))
+            {
+                throw new InvalidOperationException($"Job with id '{job.Id}' already exists.");
+            }
         }
 
         return Task.CompletedTask;
@@ -53,139 +67,101 @@ public sealed class InMemoryJobStore(
     /// <inheritdoc />
     public Task UpdateAsync(Job job, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(job);
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (!_jobs.ContainsKey(job.Id))
+        lock (_gate)
         {
-            throw new InvalidOperationException($"Cannot update job '{job.Id}' because it does not exist.");
-        }
+            if (!_jobs.ContainsKey(job.Id))
+            {
+                throw new InvalidOperationException($"Cannot update job '{job.Id}' because it does not exist.");
+            }
 
-        _jobs[job.Id] = job;
+            _jobs[job.Id] = job;
+        }
 
         return Task.CompletedTask;
     }
 
+    /// <inheritdoc />
     public Task<PagedResult<Job>> QueryAsync(
         JobQuery query,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(query);
         cancellationToken.ThrowIfCancellationRequested();
 
-        IEnumerable<Job> q = _jobs.Values;
+        PageCursor? after = string.IsNullOrEmpty(query.ContinuationToken)
+            ? null
+            : PageCursor.Parse(query.ContinuationToken);
+        int pageSize = Math.Max(1, query.PageSize);
 
-        if (query.Statuses?.Count > 0)
+        List<Job> snapshot;
+        lock (_gate)
         {
-            q = q.Where(j => query.Statuses.Contains(j.State.Status));
+            snapshot = [.. _jobs.Values];
         }
 
-        if (query.Types?.Count > 0)
-        {
-            q = q.Where(j => query.Types.Contains(j.Definition.Payload.Type, StringComparer.OrdinalIgnoreCase));
-        }
-
-        if (!string.IsNullOrWhiteSpace(query.CorrelationId))
-        {
-            q = q.Where(j => j.State.CorrelationId == query.CorrelationId);
-        }
-
-        if (query.CreatedFromUtc is not null)
-        {
-            q = q.Where(j => j.State.CreatedAtUtc >= query.CreatedFromUtc.Value);
-        }
-
-        if (query.CreatedToUtc is not null)
-        {
-            q = q.Where(j => j.State.CreatedAtUtc <= query.CreatedToUtc.Value);
-        }
-
-        var items = q
+        // Fetch one job more than requested to know whether another page exists.
+        var found = snapshot
+            .Where(j => Matches(j, query) && (after is null || after.Value.IsBefore(j)))
             .OrderByDescending(j => j.State.CreatedAtUtc)
-            .Take(Math.Max(1, query.PageSize))
+            .ThenBy(j => j.Id.Value)
+            .Take(pageSize + 1L > int.MaxValue ? int.MaxValue : pageSize + 1)
             .ToList();
+        List<Job> items = found.Count > pageSize ? found.GetRange(0, pageSize) : found;
 
         return Task.FromResult(
             new PagedResult<Job>
             {
                 Items = items,
-                ContinuationToken = null,
+                ContinuationToken = found.Count > pageSize ? PageCursor.For(items[^1]).ToString() : null,
             });
     }
 
+    /// <inheritdoc />
     public Task<DequeueJobResult> DequeueAsync(
         DequeueJobRequest request,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(request);
         cancellationToken.ThrowIfCancellationRequested();
-        CleanupExpiredLeases();
 
-        DateTimeOffset now = _clock.UtcNow;
-
-        var candidates = _jobs.Values
-            .Where(j => IsEligible(j, now))
-            .OrderByDescending(j => j.Definition.Priority)
-            .ThenBy(j => j.State.RunAtUtc ?? j.State.CreatedAtUtc)
-            .Take(Math.Max(1, request.ScanLimit))
-            .ToList();
-
-        foreach (Job job in candidates)
+        lock (_gate)
         {
-            if (IsLeased(job.Id, now))
+            DateTimeOffset now = _clock.UtcNow;
+            CleanupExpiredLeases(now);
+
+            Job job = _jobs.Values
+                .Where(j => IsReadyToRun(j, now) && !IsLeased(j.Id, now) && IsRequestedStatus(j, request))
+                .OrderByDescending(j => j.Definition.Priority)
+                .ThenBy(j => j.State.RunAtUtc ?? j.State.CreatedAtUtc)
+                .FirstOrDefault();
+            if (job is null)
             {
-                continue;
+                return Task.FromResult(DequeueJobResult.Empty());
             }
 
-            string leaseToken = Guid.NewGuid().ToString("N");
-            DateTimeOffset expires = now.Add(request.LeaseDuration);
-
-            if (!_leases.TryAdd(job.Id, new LeaseEntry(leaseToken, request.WorkerId, expires)))
+            if (job.State.Status == JobStatus.Scheduled)
             {
-                continue;
+                job = job.TransitionTo(JobStatus.Queued, now);
+                _jobs[job.Id] = job;
             }
 
-            Job current = job;
-            if (current.State.Status != JobStatus.Scheduled ||
-                current.State.RunAtUtc is null ||
-                !(current.State.RunAtUtc <= now))
+            var lease = new JobLease
             {
-                return Task.FromResult(
-                    DequeueJobResult.Success(
-                        current,
-                        new JobLease
-                        {
-                            JobId = current.Id,
-                            LeaseToken = leaseToken,
-                            WorkerId = request.WorkerId,
-                            ExpiresAtUtc = expires,
-                        }));
-            }
-
-            current = current with
-            {
-                State = current.State with
-                {
-                    Status = JobStatus.Queued,
-                    UpdatedAtUtc = now,
-                    RunAtUtc = null,
-                },
+                JobId = job.Id,
+                LeaseToken = Guid.NewGuid().ToString("N"),
+                WorkerId = request.WorkerId,
+                ExpiresAtUtc = now.Add(request.LeaseDuration),
             };
+            _leases[job.Id] = new LeaseEntry(lease.LeaseToken, lease.ExpiresAtUtc);
 
-            _jobs[current.Id] = current;
-
-            return Task.FromResult(
-                DequeueJobResult.Success(
-                    current,
-                    new JobLease
-                    {
-                        JobId = current.Id,
-                        LeaseToken = leaseToken,
-                        WorkerId = request.WorkerId,
-                        ExpiresAtUtc = expires,
-                    }));
+            return Task.FromResult(DequeueJobResult.Success(job, lease));
         }
-
-        return Task.FromResult(DequeueJobResult.Empty());
     }
 
+    /// <inheritdoc />
     public Task<bool> RenewLeaseAsync(
         JobId jobId,
         string leaseToken,
@@ -194,28 +170,27 @@ public sealed class InMemoryJobStore(
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (!_leases.TryGetValue(jobId, out LeaseEntry lease) ||
-            !string.Equals(lease.Token, leaseToken, StringComparison.Ordinal))
+        lock (_gate)
         {
-            return Task.FromResult(false);
+            if (!HoldsLease(jobId, leaseToken))
+            {
+                return Task.FromResult(false);
+            }
+
+            _leases[jobId] = new LeaseEntry(leaseToken, _clock.UtcNow.Add(additionalTime));
+            return Task.FromResult(true);
         }
+    }
 
-        DateTimeOffset now = _clock.UtcNow;
-
-        if (now >= lease.ExpiresAtUtc)
-        {
-            _leases.TryRemove(jobId, out _);
-            return Task.FromResult(false);
-        }
-
-        DateTimeOffset baseTime = lease.ExpiresAtUtc > now ? lease.ExpiresAtUtc : now;
-        DateTimeOffset newExpiry = baseTime.Add(additionalTime);
-        _leases[jobId] = lease with
-        {
-            ExpiresAtUtc = newExpiry,
-        };
-
-        return Task.FromResult(true);
+    /// <inheritdoc />
+    public Task<bool> MarkRunningAsync(
+        JobId jobId,
+        string leaseToken,
+        Job jobSnapshot,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(SaveIfLeased(jobId, leaseToken, jobSnapshot, releaseLease: false));
     }
 
     /// <inheritdoc />
@@ -225,7 +200,8 @@ public sealed class InMemoryJobStore(
         Job jobSnapshot,
         CancellationToken cancellationToken = default)
     {
-        return FinalizeAsync(jobId, leaseToken, jobSnapshot, true, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(SaveIfLeased(jobId, leaseToken, jobSnapshot, releaseLease: true));
     }
 
     /// <inheritdoc />
@@ -235,107 +211,172 @@ public sealed class InMemoryJobStore(
         Job jobSnapshot,
         CancellationToken cancellationToken = default)
     {
-        return FinalizeAsync(jobId, leaseToken, jobSnapshot, true, cancellationToken);
+        // The snapshot already carries the outcome, so both cases save it and release the lease.
+        return CompleteAsync(jobId, leaseToken, jobSnapshot, cancellationToken);
     }
 
+    /// <inheritdoc />
     public Task<bool> CancelAsync(JobId jobId, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-
-        if (!_jobs.TryGetValue(jobId, out Job job))
-        {
-            return Task.FromResult(false);
-        }
-
-        Job cancelled = job with
-        {
-            State = job.State with
-            {
-                Status = JobStatus.Cancelled,
-                UpdatedAtUtc = _clock.UtcNow,
-            },
-        };
-
-        _jobs[jobId] = cancelled;
-        _leases.TryRemove(jobId, out _);
-
-        return Task.FromResult(true);
+        return Task.FromResult(TryTransition(jobId, _ => JobStatus.Cancelled));
     }
 
-    private static bool IsEligible(Job job, DateTimeOffset now)
+    /// <inheritdoc />
+    public Task<bool> PauseAsync(JobId jobId, CancellationToken cancellationToken = default)
     {
-        return job.State.Status == JobStatus.Queued ||
-               (job.State.Status == JobStatus.Scheduled &&
-                job.State.RunAtUtc is not null &&
-                job.State.RunAtUtc <= now);
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(TryTransition(jobId, _ => JobStatus.Paused));
     }
 
-    private Task<bool> FinalizeAsync(
-        JobId jobId,
-        string leaseToken,
-        Job jobSnapshot,
-        bool releaseLease,
-        CancellationToken cancellationToken)
+    /// <inheritdoc />
+    public Task<bool> ResumeAsync(JobId jobId, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (!ValidateLease(jobId, leaseToken))
+        // Only paused jobs can be resumed; the unchanged status makes TryTransition reject any other.
+        return Task.FromResult(
+            TryTransition(
+                jobId,
+                job => job.State switch
+                {
+                    { Status: not JobStatus.Paused } => job.State.Status,
+                    { RunAtUtc: { } runAt } when runAt > _clock.UtcNow => JobStatus.Scheduled,
+                    _ => JobStatus.Queued,
+                }));
+    }
+
+    private static bool IsReadyToRun(Job job, DateTimeOffset now)
+    {
+        return job.State.Status switch
         {
-            return Task.FromResult(false);
-        }
+            // A running job without an active lease was abandoned by its worker.
+            JobStatus.Queued or JobStatus.Running => true,
+            JobStatus.Scheduled => job.State.RunAtUtc <= now,
+            JobStatus.Succeeded or JobStatus.Failed or JobStatus.Cancelled or JobStatus.Paused or JobStatus.DeadLettered
+                => false,
+            _ => false,
+        };
+    }
 
-        _jobs[jobId] = jobSnapshot;
+    private static bool IsRequestedStatus(Job job, DequeueJobRequest request)
+    {
+        return request.Statuses is not { Count: > 0 } || request.Statuses.Contains(job.State.Status);
+    }
 
-        if (releaseLease)
+    private static bool Matches(Job job, JobQuery query)
+    {
+        JobState state = job.State;
+        return (query.Statuses is not { Count: > 0 } || query.Statuses.Contains(state.Status)) &&
+               (query.Types is not { Count: > 0 } ||
+                query.Types.Contains(job.Definition.Payload.Type, StringComparer.OrdinalIgnoreCase)) &&
+               (string.IsNullOrWhiteSpace(query.CorrelationId) || state.CorrelationId == query.CorrelationId) &&
+               (query.CreatedFromUtc is null || state.CreatedAtUtc >= query.CreatedFromUtc) &&
+               (query.CreatedToUtc is null || state.CreatedAtUtc <= query.CreatedToUtc) &&
+               (query.Tags is null || query.Tags.All(tag =>
+                   state.Tags.TryGetValue(tag.Key, out string value) && value == tag.Value));
+    }
+
+    private bool TryTransition(JobId jobId, Func<Job, JobStatus> selectNext)
+    {
+        lock (_gate)
         {
-            _leases.TryRemove(jobId, out _);
-        }
+            if (!_jobs.TryGetValue(jobId, out Job job))
+            {
+                return false;
+            }
 
-        return Task.FromResult(true);
+            JobStatus next = selectNext(job);
+            if (next == job.State.Status || !job.CanTransitionTo(next))
+            {
+                return false;
+            }
+
+            _jobs[jobId] = job.TransitionTo(next, _clock.UtcNow);
+            _leases.Remove(jobId);
+            return true;
+        }
+    }
+
+    private bool SaveIfLeased(JobId jobId, string leaseToken, Job jobSnapshot, bool releaseLease)
+    {
+        ArgumentNullException.ThrowIfNull(jobSnapshot);
+
+        lock (_gate)
+        {
+            if (!HoldsLease(jobId, leaseToken))
+            {
+                return false;
+            }
+
+            _jobs[jobId] = jobSnapshot;
+            if (releaseLease)
+            {
+                _leases.Remove(jobId);
+            }
+
+            return true;
+        }
     }
 
     private bool IsLeased(JobId jobId, DateTimeOffset now)
     {
-        if (!_leases.TryGetValue(jobId, out LeaseEntry lease))
-        {
-            return false;
-        }
-
-        if (now < lease.ExpiresAtUtc) return true;
-        _leases.TryRemove(jobId, out _);
-        return false;
+        return _leases.TryGetValue(jobId, out LeaseEntry lease) && now < lease.ExpiresAtUtc;
     }
 
-    private bool ValidateLease(JobId jobId, string token)
+    private bool HoldsLease(JobId jobId, string leaseToken)
     {
-        if (!_leases.TryGetValue(jobId, out LeaseEntry lease))
-        {
-            return false;
-        }
-
-        if (!string.Equals(lease.Token, token, StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        return _clock.UtcNow < lease.ExpiresAtUtc;
+        return _leases.TryGetValue(jobId, out LeaseEntry lease) &&
+               string.Equals(lease.Token, leaseToken, StringComparison.Ordinal) &&
+               _clock.UtcNow < lease.ExpiresAtUtc;
     }
 
-    private void CleanupExpiredLeases()
+    private void CleanupExpiredLeases(DateTimeOffset now)
     {
-        DateTimeOffset now = _clock.UtcNow;
-
-        foreach (KeyValuePair<JobId, LeaseEntry> kv in _leases)
+        if (now - _lastLeaseCleanupUtc < Options.LeaseCleanupInterval)
         {
-            if (now >= kv.Value.ExpiresAtUtc)
+            return;
+        }
+
+        _lastLeaseCleanupUtc = now;
+        var expired = _leases.Where(l => now >= l.Value.ExpiresAtUtc).Select(l => l.Key).ToList();
+        expired.ForEach(id => _leases.Remove(id));
+    }
+
+    private readonly record struct LeaseEntry(string Token, DateTimeOffset ExpiresAtUtc);
+
+    /// <summary>
+    ///     Position of the last returned job in the (created descending, id ascending) order.
+    /// </summary>
+    private readonly record struct PageCursor(long CreatedAtUtcTicks, Guid Id)
+    {
+        public static PageCursor For(Job job)
+        {
+            return new PageCursor(job.State.CreatedAtUtc.UtcTicks, job.Id.Value);
+        }
+
+        public static PageCursor Parse(string token)
+        {
+            string[] parts = token.Split('_');
+            if (parts.Length == 2 &&
+                long.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out long ticks) &&
+                Guid.TryParseExact(parts[1], "N", out Guid id))
             {
-                _leases.TryRemove(kv.Key, out _);
+                return new PageCursor(ticks, id);
             }
+
+            throw new ArgumentException("The continuation token is not valid for this store.", nameof(token));
+        }
+
+        public bool IsBefore(Job job)
+        {
+            long ticks = job.State.CreatedAtUtc.UtcTicks;
+            return ticks < CreatedAtUtcTicks || (ticks == CreatedAtUtcTicks && job.Id.Value.CompareTo(Id) > 0);
+        }
+
+        public override string ToString()
+        {
+            return string.Create(CultureInfo.InvariantCulture, $"{CreatedAtUtcTicks}_{Id:N}");
         }
     }
-
-    private sealed record LeaseEntry(
-        string Token,
-        string WorkerId,
-        DateTimeOffset ExpiresAtUtc);
 }

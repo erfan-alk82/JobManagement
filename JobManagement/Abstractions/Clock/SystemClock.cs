@@ -1,4 +1,4 @@
-﻿namespace JobManagement.Abstractions.Clock;
+namespace JobManagement.Abstractions.Clock;
 
 /// <summary>
 ///     Default clock implementation based on system time.

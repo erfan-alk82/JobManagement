@@ -1,51 +1,119 @@
-name: build-test-pack-publish
+# Every push to main that touches the package publishes a new version to nuget.org and creates a GitHub
+# release. The version is version.json (major.minor) plus the number of commits since it was last changed.
+#
+# nuget.org trusts this workflow by its file name (Trusted Publishing). Renaming it breaks publishing.
+name: publish
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [main]
+    paths:
+      - JobManagement/**
+      - assets/**
+      - Directory.Build.props
+      - version.json
+      - README.md
+      - .github/workflows/publish.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
 
 jobs:
-  publish:
+  build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-
-    permissions:
-      contents: read
-      id-token: write  # لازم برای OIDC / Trusted Publishing
-
+    outputs:
+      version: ${{ steps.pack.outputs.version }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
-          fetch-depth: 0  # لازم برای ورژن‌دهی مبتنی بر git history
+          fetch-depth: 0 # the version is computed from the full history
 
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: "8.0.x"
+          dotnet-version: 10.0.x
 
-      - name: Compute version (NBGV)
-        uses: dotnet/nbgv@master
-        id: nbgv
+      - run: dotnet test JobManagement.Tests -c Release
 
-      - name: Restore
-        run: dotnet restore
+      - id: pack
+        name: Pack
+        run: |
+          dotnet pack JobManagement/JobManagement.csproj -c Release -o artifacts
+          package=$(basename artifacts/*.nupkg .nupkg)
+          echo "version=${package#JobManagement.}" >> "$GITHUB_OUTPUT"
 
-      - name: Build
-        run: dotnet build -c Release --no-restore
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: artifacts
+          if-no-files-found: error
 
-      - name: Test
-        run: dotnet test -c Release --no-build
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the tag and the release
+      id-token: write # Trusted Publishing: exchange the GitHub identity for a short-lived NuGet key
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
-      - name: Pack
-        run: dotnet pack ./JobManagement/JobManagement.csproj -c Release -o ./artifacts --no-build /p:PackageVersion=${{ steps.nbgv.outputs.NuGetPackageVersion }}
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
 
-      - name: NuGet login (OIDC → temp API key)
-        uses: NuGet/login@v1
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+          path: artifacts
+
+      - uses: NuGet/login@v1
         id: login
         with:
           user: ${{ secrets.NUGET_USER }}
 
-      - name: Push packages to nuget.org
+      # Pushes the .snupkg next to the package as well.
+      - name: Push to nuget.org
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: >
+          dotnet nuget push "artifacts/*.nupkg" --api-key "$NUGET_API_KEY"
+          --source https://api.nuget.org/v3/index.json --skip-duplicate
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          dotnet nuget push "./artifacts/*.nupkg" --api-key ${{ steps.login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate
-          dotnet nuget push "./artifacts/*.snupkg" --api-key ${{ steps.login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate
+          if gh release view "v$VERSION" > /dev/null 2>&1; then
+            echo "Release v$VERSION already exists."
+            exit 0
+          fi
+
+          previous=$(git describe --tags --abbrev=0 --match 'v*' 2> /dev/null || true)
+          {
+            echo '```bash'
+            echo "dotnet add package JobManagement --version $VERSION"
+            echo '```'
+            echo
+            echo "[Package on nuget.org](https://www.nuget.org/packages/JobManagement/$VERSION)"
+            echo
+            echo '## Changes'
+            echo
+            if [ -n "$previous" ]; then
+              git log --no-merges --pretty='- %s (%h)' "$previous..HEAD"
+              echo
+              echo "[Compare with $previous](https://github.com/$GITHUB_REPOSITORY/compare/$previous...v$VERSION)"
+            else
+              echo "See the [changelog](https://github.com/$GITHUB_REPOSITORY/blob/v$VERSION/CHANGELOG.md)."
+            fi
+          } > notes.md
+
+          gh release create "v$VERSION" artifacts/* --target "$GITHUB_SHA" --title "v$VERSION" --notes-file notes.md

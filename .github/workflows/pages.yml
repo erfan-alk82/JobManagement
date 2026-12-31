@@ -1,0 +1,58 @@
+# Publishes the browser playground to https://erfan-alk82.github.io/JobManagement/
+# Requires Settings > Pages > Source: GitHub Actions.
+name: playground
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - JobManagement/**
+      - Playground/**
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - run: dotnet publish Playground/Playground.csproj -c Release -o site
+
+      # Project sites are served from a folder named after the repository.
+      - name: Set the base path
+        env:
+          REPOSITORY_NAME: ${{ github.event.repository.name }}
+        run: |
+          sed -i "s|<base href=\"/\" />|<base href=\"/$REPOSITORY_NAME/\" />|" site/wwwroot/index.html
+          grep -q "<base href=\"/$REPOSITORY_NAME/\" />" site/wwwroot/index.html
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site/wwwroot
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v5
+        id: deployment

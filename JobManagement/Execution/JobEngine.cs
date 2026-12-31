@@ -1,4 +1,4 @@
-﻿using JobManagement.Abstractions.Clock;
+using JobManagement.Abstractions.Clock;
 using JobManagement.Abstractions.Execution;
 using JobManagement.Abstractions.Handlers;
 using JobManagement.Abstractions.Persistence;
@@ -10,6 +10,7 @@ using JobManagement.Domain.Requests;
 using JobManagement.Domain.Results;
 using JobManagement.Domain.ValueObjects;
 using JobManagement.Execution.Exceptions;
+using System.Collections.Concurrent;
 
 namespace JobManagement.Execution;
 
@@ -17,17 +18,21 @@ namespace JobManagement.Execution;
 ///     Default implementation of <see cref="IJobEngine" />.
 ///     Orchestrates enqueueing, dequeue with leasing, handler execution, retries, and state transitions.
 /// </summary>
+/// <remarks>
+///     Execution is at-least-once: a job whose worker dies is picked up again once its lease expires,
+///     so handlers should be idempotent.
+/// </remarks>
 public sealed class JobEngine : IJobEngine
 {
     private readonly IClock _clock;
     private readonly IJobEventSink _events;
     private readonly IJobHandlerRegistry _handlers;
     private readonly JobEngineOptions _options;
+    private readonly ConcurrentDictionary<JobId, CancellationTokenSource> _running = new();
     private readonly IJobStore _store;
 
     /// <summary>
     ///     Initializes a new instance of the <see cref="JobEngine" /> class.
-    ///     Creates a new <see cref="JobEngine" />.
     /// </summary>
     /// <param name="store">Persistence adapter.</param>
     /// <param name="handlers">Handler registry.</param>
@@ -35,6 +40,7 @@ public sealed class JobEngine : IJobEngine
     /// <param name="events">Telemetry sink.</param>
     /// <param name="options">Engine options.</param>
     /// <exception cref="ArgumentNullException">If required parameters are null.</exception>
+    /// <exception cref="ArgumentException">If <paramref name="options" /> are inconsistent.</exception>
     public JobEngine(
         IJobStore store,
         IJobHandlerRegistry handlers,
@@ -51,6 +57,18 @@ public sealed class JobEngine : IJobEngine
         if (string.IsNullOrWhiteSpace(_options.WorkerId))
         {
             throw new ArgumentException("WorkerId must be provided.", nameof(options));
+        }
+
+        if (_options.DefaultLeaseDuration <= TimeSpan.Zero)
+        {
+            throw new ArgumentException("DefaultLeaseDuration must be positive.", nameof(options));
+        }
+
+        if (_options.LeaseRenewInterval >= _options.DefaultLeaseDuration)
+        {
+            throw new ArgumentException(
+                "LeaseRenewInterval must be shorter than DefaultLeaseDuration, otherwise leases expire mid-job.",
+                nameof(options));
         }
     }
 
@@ -96,22 +114,56 @@ public sealed class JobEngine : IJobEngine
     }
 
     /// <inheritdoc />
-    public Task<bool> CancelAsync(JobId jobId, CancellationToken cancellationToken = default)
+    public async Task<bool> CancelAsync(JobId jobId, CancellationToken cancellationToken = default)
     {
-        return _store.CancelAsync(jobId, cancellationToken);
+        if (!await _store.CancelAsync(jobId, cancellationToken).ConfigureAwait(false))
+        {
+            return false;
+        }
+
+        _events.Emit(jobId, "job.cancelled", _clock.UtcNow);
+
+        // Jobs running in other processes are stopped by their next lease renewal instead.
+        if (_running.TryGetValue(jobId, out CancellationTokenSource attempt))
+        {
+            await StopAttemptAsync(attempt).ConfigureAwait(false);
+        }
+
+        return true;
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> PauseAsync(JobId jobId, CancellationToken cancellationToken = default)
+    {
+        bool paused = await _store.PauseAsync(jobId, cancellationToken).ConfigureAwait(false);
+        if (paused)
+        {
+            _events.Emit(jobId, "job.paused", _clock.UtcNow);
+        }
+
+        return paused;
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> ResumeAsync(JobId jobId, CancellationToken cancellationToken = default)
+    {
+        bool resumed = await _store.ResumeAsync(jobId, cancellationToken).ConfigureAwait(false);
+        if (resumed)
+        {
+            _events.Emit(jobId, "job.resumed", _clock.UtcNow);
+        }
+
+        return resumed;
     }
 
     /// <inheritdoc />
     public async Task<bool> TryProcessOneAsync(CancellationToken cancellationToken = default)
     {
-        DateTimeOffset now = _clock.UtcNow;
-
         DequeueJobResult dequeue = await _store.DequeueAsync(
                 new DequeueJobRequest
                 {
                     WorkerId = _options.WorkerId,
                     LeaseDuration = _options.DefaultLeaseDuration,
-                    Statuses = [JobStatus.Queued],
                 },
                 cancellationToken)
             .ConfigureAwait(false);
@@ -123,313 +175,292 @@ public sealed class JobEngine : IJobEngine
 
         Job job = dequeue.Job;
         JobLease lease = dequeue.Lease;
+        DateTimeOffset now = _clock.UtcNow;
 
         _events.Emit(job.Id, "job.dequeued", now, $"worker={_options.WorkerId}");
 
-        string payloadType = job.Definition.Payload.Type;
-        Job runningJob = StartAttempt(job, now);
-        if (!_handlers.TryResolve(payloadType, out IJobHandler handler))
+        if (job.State.Status == JobStatus.Running)
         {
-            await _store.UpdateAsync(runningJob, cancellationToken).ConfigureAwait(false);
-            _events.Emit(job.Id, "job.running", now, $"attempt={runningJob.State.AttemptCount}");
-
+            // The worker that owned this job died or lost its lease before reporting an outcome.
             await HandleFailureAsync(
-                    runningJob,
+                    job,
                     lease,
-                    now,
-                    "HandlerNotFound",
-                    $"No handler registered for type '{payloadType}'.",
-                    cancellationToken)
+                    "LeaseExpired",
+                    "The previous worker stopped renewing its lease before the attempt finished.")
                 .ConfigureAwait(false);
-
             return true;
         }
 
-        await _store.UpdateAsync(runningJob, cancellationToken).ConfigureAwait(false);
-        _events.Emit(job.Id, "job.running", now, $"attempt={runningJob.State.AttemptCount}");
-
-        JobExecutionResult result;
+        // Register the attempt before it is visible as running, so that CancelAsync can always reach it.
+        using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        _running[job.Id] = attempt;
         try
         {
-            result = await ExecuteWithLeaseRenewalAsync(runningJob, lease, handler, cancellationToken)
-                .ConfigureAwait(false);
+            await RunAttemptAsync(StartAttempt(job, now), lease, attempt, cancellationToken).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        finally
         {
-            await HandleFailureAsync(
-                    runningJob,
-                    lease,
-                    _clock.UtcNow,
-                    "Cancelled",
-                    "Processing cancelled by caller.",
-                    cancellationToken)
-                .ConfigureAwait(false);
-
-            return true;
-        }
-        catch (Exception ex)
-        {
-            await HandleFailureAsync(
-                    runningJob,
-                    lease,
-                    _clock.UtcNow,
-                    "UnhandledException",
-                    ex.ToString(),
-                    cancellationToken)
-                .ConfigureAwait(false);
-
-            return true;
-        }
-
-        if (result.Succeeded)
-        {
-            await HandleSuccessAsync(runningJob, lease, _clock.UtcNow, cancellationToken).ConfigureAwait(false);
-        }
-        else
-        {
-            await HandleFailureAsync(
-                    runningJob,
-                    lease,
-                    _clock.UtcNow,
-                    result.Error ?? "HandlerFailure",
-                    result.ErrorDetails,
-                    cancellationToken)
-                .ConfigureAwait(false);
+            _running.TryRemove(KeyValuePair.Create(job.Id, attempt));
         }
 
         return true;
     }
 
+    private static bool CanRetry(Job job)
+    {
+        RetryPolicy policy = job.Definition.RetryPolicy ?? RetryPolicy.Default;
+        return job.State.AttemptCount < policy.MaxAttempts;
+    }
+
     private static Job StartAttempt(Job job, DateTimeOffset nowUtc)
     {
-        int attemptNumber = job.State.AttemptCount + 1;
-        var attempt = JobAttempt.Start(attemptNumber, nowUtc);
+        // Stores may hand out a due job that is still marked Scheduled.
+        Job ready = job.State.Status == JobStatus.Scheduled ? job.TransitionTo(JobStatus.Queued, nowUtc) : job;
+        Job running = ready.TransitionTo(JobStatus.Running, nowUtc);
+        var attempt = JobAttempt.Start(running.State.AttemptCount + 1, nowUtc);
 
-        var attempts = job.State.Attempts.ToList();
-        attempts.Add(attempt);
-
-        JobState nextState = job.State with
+        return running with
         {
-            Attempts = attempts,
-            Status = JobStatus.Running,
-            UpdatedAtUtc = nowUtc,
-        };
-        if (job.State.Status == JobStatus.Scheduled &&
-            job.State.RunAtUtc is not null &&
-            job.State.RunAtUtc <= nowUtc)
-        {
-            job = job with
+            State = running.State with
             {
-                State = job.State with
-                {
-                    Status = JobStatus.Queued,
-                    RunAtUtc = null,
-                    UpdatedAtUtc = nowUtc,
-                },
-            };
-        }
-
-        job.EnsureCanTransitionTo(JobStatus.Running);
-
-        return job with
-        {
-            State = nextState,
+                Attempts = [.. running.State.Attempts, attempt],
+            },
         };
     }
 
-    private static Job MarkAttemptSucceeded(Job job, DateTimeOffset nowUtc)
+    private static Job ReplaceLastAttempt(Job job, Func<JobAttempt, JobAttempt> replace)
     {
-        var attempts = job.State.Attempts.ToList();
+        IReadOnlyList<JobAttempt> attempts = job.State.Attempts;
         if (attempts.Count == 0)
         {
             return job;
         }
 
-        JobAttempt last = attempts[^1];
-        attempts[^1] = last.Succeed(nowUtc);
-
         return job with
         {
             State = job.State with
             {
-                Attempts = attempts,
-                UpdatedAtUtc = nowUtc,
+                Attempts = [.. attempts.Take(attempts.Count - 1), replace(attempts[^1])],
             },
         };
     }
 
-    private static Job MarkAttemptFailed(Job job, DateTimeOffset nowUtc, string error, string details)
+    private static DateTimeOffset AddWithoutOverflow(DateTimeOffset value, TimeSpan delay)
     {
-        var attempts = job.State.Attempts.ToList();
-        if (attempts.Count == 0)
-        {
-            return job;
-        }
-
-        JobAttempt last = attempts[^1];
-        attempts[^1] = last.Fail(nowUtc, error, details);
-
-        return job with
-        {
-            State = job.State with
-            {
-                Attempts = attempts,
-                UpdatedAtUtc = nowUtc,
-                Status = JobStatus.Failed,
-            },
-        };
+        return delay >= DateTimeOffset.MaxValue - value ? DateTimeOffset.MaxValue : value.Add(delay);
     }
 
-    private static CancellationTokenSource CreateAttemptCancellation(Job job, CancellationToken outerToken)
+    private static async Task StopAttemptAsync(CancellationTokenSource attempt)
     {
-        TimeSpan? attemptTimeout = job.Definition.AttemptTimeout;
-        if (attemptTimeout is null || attemptTimeout.Value <= TimeSpan.Zero)
+        try
         {
-            return CancellationTokenSource.CreateLinkedTokenSource(outerToken);
+            await attempt.CancelAsync().ConfigureAwait(false);
         }
-
-        var cts = CancellationTokenSource.CreateLinkedTokenSource(outerToken);
-        cts.CancelAfter(attemptTimeout.Value);
-        return cts;
+        catch (ObjectDisposedException)
+        {
+            // The attempt finished between the lookup and the cancellation; there is nothing left to stop.
+        }
     }
 
-    private async Task<JobExecutionResult> ExecuteWithLeaseRenewalAsync(
+    private async Task RunAttemptAsync(
         Job job,
         JobLease lease,
-        IJobHandler handler,
+        CancellationTokenSource attempt,
         CancellationToken cancellationToken)
     {
-        using CancellationTokenSource cts = CreateAttemptCancellation(job, cancellationToken);
-        CancellationToken attemptToken = cts.Token;
-
-        Task<JobExecutionResult> executionTask = handler.HandleAsync(job, attemptToken);
-
-        if (_options.LeaseRenewInterval <= TimeSpan.Zero)
-        {
-            return await executionTask.ConfigureAwait(false);
-        }
-
-        while (!executionTask.IsCompleted)
-        {
-            var delayTask = Task.Delay(_options.LeaseRenewInterval, cancellationToken);
-            Task completed = await Task.WhenAny(executionTask, delayTask).ConfigureAwait(false);
-
-            if (completed == executionTask)
-            {
-                break;
-            }
-
-            bool ok = await _store.RenewLeaseAsync(
-                    job.Id,
-                    lease.LeaseToken,
-                    _options.DefaultLeaseDuration,
-                    cancellationToken)
-                .ConfigureAwait(false);
-
-            if (!ok)
-            {
-                throw new JobLeaseLostException(job.Id, lease.LeaseToken);
-            }
-
-            _events.Emit(job.Id, "job.lease_renewed", _clock.UtcNow, $"worker={_options.WorkerId}");
-        }
-
-        return await executionTask.ConfigureAwait(false);
-    }
-
-    private async Task HandleSuccessAsync(
-        Job job,
-        JobLease lease,
-        DateTimeOffset nowUtc,
-        CancellationToken cancellationToken)
-    {
-        Job finalJob = MarkAttemptSucceeded(job, nowUtc).TransitionTo(JobStatus.Succeeded, nowUtc);
-
-        bool ok = await _store.CompleteAsync(finalJob.Id, lease.LeaseToken, finalJob, cancellationToken)
+        bool started = await _store.MarkRunningAsync(job.Id, lease.LeaseToken, job, cancellationToken)
             .ConfigureAwait(false);
-        if (!ok)
+        if (!started)
         {
-            throw new JobLeaseLostException(finalJob.Id, lease.LeaseToken);
+            await HandleLostLeaseAsync(job.Id, lease).ConfigureAwait(false);
+            return;
         }
 
-        _events.Emit(finalJob.Id, "job.succeeded", nowUtc, $"attempt={finalJob.State.AttemptCount}");
-    }
+        _events.Emit(job.Id, "job.running", _clock.UtcNow, $"attempt={job.State.AttemptCount}");
 
-    private async Task HandleFailureAsync(
-        Job job,
-        JobLease lease,
-        DateTimeOffset nowUtc,
-        string error,
-        string details,
-        CancellationToken cancellationToken)
-    {
-        Job failedJob = MarkAttemptFailed(job, nowUtc, error, details);
+        JobExecutionResult result = await ExecuteHandlerAsync(job, lease, attempt, cancellationToken)
+            .ConfigureAwait(false);
 
-        int attempts = failedJob.State.AttemptCount;
-        RetryPolicy policy = failedJob.Definition.RetryPolicy ?? RetryPolicy.Default;
-
-        bool canRetry = attempts < policy.MaxAttempts;
-
-        Job nextJob;
-        if (canRetry)
+        if (result.Succeeded)
         {
-            int nextAttemptNumber = attempts + 1;
-            TimeSpan delay = policy.ComputeDelay(nextAttemptNumber);
-
-            if (delay > TimeSpan.Zero)
-            {
-                DateTimeOffset runAt = nowUtc.Add(delay);
-                failedJob.EnsureCanTransitionTo(JobStatus.Failed);
-                nextJob = failedJob with
-                {
-                    State = failedJob.State with
-                    {
-                        Status = JobStatus.Scheduled,
-                        UpdatedAtUtc = nowUtc,
-                        RunAtUtc = runAt,
-                    },
-                };
-
-                _events.Emit(nextJob.Id, "job.retry_scheduled", nowUtc, $"runAtUtc={runAt:O}");
-            }
-            else
-            {
-                failedJob.EnsureCanTransitionTo(JobStatus.Failed);
-                nextJob = failedJob with
-                {
-                    State = failedJob.State with
-                    {
-                        Status = JobStatus.Queued,
-                        UpdatedAtUtc = nowUtc,
-                        RunAtUtc = null,
-                    },
-                };
-
-                _events.Emit(nextJob.Id, "job.retry_queued", nowUtc, "immediate");
-            }
+            await HandleSuccessAsync(job, lease).ConfigureAwait(false);
         }
         else
         {
-            failedJob.EnsureCanTransitionTo(JobStatus.Failed);
-            nextJob = failedJob with
-            {
-                State = failedJob.State with
-                {
-                    Status = JobStatus.DeadLettered,
-                    UpdatedAtUtc = nowUtc,
-                },
-            };
+            await HandleFailureAsync(job, lease, result.Error ?? "HandlerFailure", result.ErrorDetails)
+                .ConfigureAwait(false);
+        }
+    }
 
-            _events.Emit(nextJob.Id, "job.deadlettered", nowUtc, $"attempts={attempts}");
+    private async Task<JobExecutionResult> ExecuteHandlerAsync(
+        Job job,
+        JobLease lease,
+        CancellationTokenSource attempt,
+        CancellationToken cancellationToken)
+    {
+        string payloadType = job.Definition.Payload.Type;
+        if (!_handlers.TryResolve(payloadType, out IJobHandler handler))
+        {
+            return JobExecutionResult.Fail("HandlerNotFound", $"No handler registered for type '{payloadType}'.");
         }
 
-        bool ok = await _store.FailAsync(nextJob.Id, lease.LeaseToken, nextJob, cancellationToken)
+        if (attempt.IsCancellationRequested)
+        {
+            return JobExecutionResult.Fail("Cancelled", "Cancelled before the handler was started.");
+        }
+
+        using var timeout = new CancellationTokenSource();
+        using var handlerStop = CancellationTokenSource.CreateLinkedTokenSource(attempt.Token, timeout.Token);
+        using var renewalStop = new CancellationTokenSource();
+
+        Task renewal = RenewLeaseUntilStoppedAsync(job.Id, lease, attempt, renewalStop.Token);
+
+        try
+        {
+            if (job.Definition.AttemptTimeout > TimeSpan.Zero)
+            {
+                timeout.CancelAfter(job.Definition.AttemptTimeout.Value);
+            }
+
+            return await handler.HandleAsync(job, handlerStop.Token).ConfigureAwait(false)
+                   ?? JobExecutionResult.Fail("HandlerReturnedNull", "The handler returned null instead of a result.");
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return JobExecutionResult.Fail("Cancelled", "Processing cancelled by caller.");
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+        {
+            return JobExecutionResult.Fail("Timeout", $"The attempt exceeded {job.Definition.AttemptTimeout}.");
+        }
+        catch (Exception ex)
+        {
+            return JobExecutionResult.Fail("UnhandledException", ex.ToString());
+        }
+        finally
+        {
+            await renewalStop.CancelAsync().ConfigureAwait(false);
+            await renewal.ConfigureAwait(false);
+        }
+    }
+
+    private async Task RenewLeaseUntilStoppedAsync(
+        JobId jobId,
+        JobLease lease,
+        CancellationTokenSource attempt,
+        CancellationToken stop)
+    {
+        if (_options.LeaseRenewInterval <= TimeSpan.Zero)
+        {
+            return;
+        }
+
+        while (true)
+        {
+            bool renewed;
+            try
+            {
+                await Task.Delay(_options.LeaseRenewInterval, stop).ConfigureAwait(false);
+                renewed = await _store
+                    .RenewLeaseAsync(jobId, lease.LeaseToken, _options.DefaultLeaseDuration, stop)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                // A transient store error is not a lost lease: keep trying until the store says otherwise.
+                _events.Emit(jobId, "job.lease_renew_failed", _clock.UtcNow, ex.Message);
+                continue;
+            }
+
+            if (!renewed)
+            {
+                _events.Emit(jobId, "job.lease_lost", _clock.UtcNow, $"worker={_options.WorkerId}");
+                await StopAttemptAsync(attempt).ConfigureAwait(false);
+                return;
+            }
+
+            _events.Emit(jobId, "job.lease_renewed", _clock.UtcNow, $"worker={_options.WorkerId}");
+        }
+    }
+
+    // Outcomes are written without the caller's token: a shutdown must not discard a finished attempt.
+    private async Task HandleSuccessAsync(Job job, JobLease lease)
+    {
+        DateTimeOffset now = _clock.UtcNow;
+        Job finalJob = ReplaceLastAttempt(job, attempt => attempt.Succeed(now))
+            .TransitionTo(JobStatus.Succeeded, now);
+
+        bool ok = await _store.CompleteAsync(finalJob.Id, lease.LeaseToken, finalJob, CancellationToken.None)
             .ConfigureAwait(false);
         if (!ok)
         {
-            throw new JobLeaseLostException(nextJob.Id, lease.LeaseToken);
+            await HandleLostLeaseAsync(finalJob.Id, lease).ConfigureAwait(false);
+            return;
         }
 
-        _events.Emit(nextJob.Id, "job.failed_attempt", nowUtc, $"attempt={attempts}");
+        _events.Emit(finalJob.Id, "job.succeeded", now, $"attempt={finalJob.State.AttemptCount}");
+    }
+
+    private async Task HandleFailureAsync(Job job, JobLease lease, string error, string details)
+    {
+        DateTimeOffset now = _clock.UtcNow;
+        Job failedJob = ReplaceLastAttempt(job, attempt => attempt.Fail(now, error, details))
+            .TransitionTo(JobStatus.Failed, now);
+        int attempts = failedJob.State.AttemptCount;
+
+        Job nextJob;
+        string nextEvent;
+        string nextDetails;
+        if (!CanRetry(failedJob))
+        {
+            nextJob = failedJob.TransitionTo(JobStatus.DeadLettered, now);
+            nextEvent = "job.deadlettered";
+            nextDetails = $"attempts={attempts}";
+        }
+        else
+        {
+            RetryPolicy policy = failedJob.Definition.RetryPolicy ?? RetryPolicy.Default;
+            TimeSpan delay = policy.ComputeDelay(attempts + 1);
+            if (delay > TimeSpan.Zero)
+            {
+                DateTimeOffset runAt = AddWithoutOverflow(now, delay);
+                nextJob = failedJob.ScheduleAt(runAt, now);
+                nextEvent = "job.retry_scheduled";
+                nextDetails = $"runAtUtc={runAt:O}";
+            }
+            else
+            {
+                nextJob = failedJob.TransitionTo(JobStatus.Queued, now);
+                nextEvent = "job.retry_queued";
+                nextDetails = "immediate";
+            }
+        }
+
+        bool ok = await _store.FailAsync(nextJob.Id, lease.LeaseToken, nextJob, CancellationToken.None)
+            .ConfigureAwait(false);
+        if (!ok)
+        {
+            await HandleLostLeaseAsync(nextJob.Id, lease).ConfigureAwait(false);
+            return;
+        }
+
+        _events.Emit(nextJob.Id, "job.failed_attempt", now, $"attempt={attempts} error={error}");
+        _events.Emit(nextJob.Id, nextEvent, now, nextDetails);
+    }
+
+    private async Task HandleLostLeaseAsync(JobId jobId, JobLease lease)
+    {
+        Job current = await _store.GetAsync(jobId, CancellationToken.None).ConfigureAwait(false);
+        if (current?.State.Status is JobStatus.Cancelled or JobStatus.Paused)
+        {
+            // Someone deliberately took the job away; discarding this attempt is the expected outcome.
+            return;
+        }
+
+        throw new JobLeaseLostException(jobId, lease.LeaseToken);
     }
 }

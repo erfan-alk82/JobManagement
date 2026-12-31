@@ -1,4 +1,4 @@
-﻿namespace JobManagement.Domain.ValueObjects;
+namespace JobManagement.Domain.ValueObjects;
 
 /// <summary>
 ///     Represents the data required to execute a job.
@@ -8,7 +8,6 @@ public sealed record JobPayload
 {
     /// <summary>
     ///     Initializes a new instance of the <see cref="JobPayload" /> class.
-    ///     Creates a new <see cref="JobPayload" />.
     /// </summary>
     /// <param name="type">Job type key.</param>
     /// <param name="body">Raw body content.</param>
