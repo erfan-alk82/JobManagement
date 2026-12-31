@@ -5,6 +5,11 @@ Notable changes for users of the package. Every published version also has a
 
 ## Unreleased
 
+### Added
+
+- New package `JobManagement.EntityFrameworkCore`: a durable job store for PostgreSQL and SQL Server on Entity Framework
+  Core. See [Jobs in your database](docs/entity-framework-core.md).
+
 ## 1.1.0
 
 ### Added

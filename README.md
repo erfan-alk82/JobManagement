@@ -6,12 +6,14 @@
 [![License](https://img.shields.io/github/license/erfan-alk82/JobManagement)](https://github.com/erfan-alk82/JobManagement/blob/main/LICENSE)
 
 Background jobs for .NET that run on the storage you already have. JobManagement handles priorities, scheduling,
-retries, timeouts and crash recovery; you decide where jobs are kept by implementing one interface.
+retries, timeouts and crash recovery; you decide where jobs are kept: in PostgreSQL or SQL Server through Entity
+Framework Core, or anywhere else by implementing one interface.
 
 - **Reliable**: jobs are leased to a worker, and picked up again if that worker dies.
 - **Retries**: exponential or constant backoff, then dead-lettering with the full attempt history.
 - **Control**: schedule, prioritize, cancel, pause and resume jobs, including running ones for cancel.
-- **Storage-agnostic**: an in-memory store is included; [write your own](https://github.com/erfan-alk82/JobManagement/blob/main/docs/custom-job-store.md) for production.
+- **Durable**: keep jobs in [your PostgreSQL or SQL Server database](#jobs-in-your-database), or
+  [write a store](https://github.com/erfan-alk82/JobManagement/blob/main/docs/custom-job-store.md) for anything else. An in-memory store is included.
 - **Small**: depends only on the `Microsoft.Extensions` hosting and logging abstractions.
 - **Modern**: nullable annotations, and ready for trimming and native AOT.
 
@@ -44,7 +46,7 @@ var builder = Host.CreateApplicationBuilder(args);
 builder.Services
     .AddJobManagement()
     .AddJobManagementLogging()          // log every engine event
-    .AddInMemoryJobStore()              // replace with your own IJobStore in production
+    .AddInMemoryJobStore()              // for production, see "Jobs in your database"
     .AddJobHandler<SendEmailHandler>()
     .AddJobWorker(o => o.MaxConcurrency = 4);
 
@@ -72,6 +74,53 @@ public class SendEmailHandler(IJobPayloadSerializer serializer, ILogger<SendEmai
     }
 }
 ```
+
+## Jobs in your database
+
+The in-memory store loses its jobs on restart. `JobManagement.EntityFrameworkCore` keeps them in PostgreSQL or SQL Server,
+and lets several worker processes share them. Continue with the project from the quick start:
+
+```bash
+docker run --name jobs-db -e POSTGRES_PASSWORD=dev -p 5432:5432 -d postgres:17-alpine   # or use your own server
+dotnet add package JobManagement.EntityFrameworkCore
+dotnet add package Npgsql.EntityFrameworkCore.PostgreSQL   # SQL Server: Microsoft.EntityFrameworkCore.SqlServer
+```
+
+In `Program.cs`, add the job table to a `DbContext`, which can be the one you already have:
+
+```csharp
+// at the top
+using JobManagement.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
+
+// at the bottom
+public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
+{
+    protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.AddJobManagement();
+}
+```
+
+Register the context, and replace `.AddInMemoryJobStore()` with the new store:
+
+```csharp
+builder.Services.AddDbContext<AppDbContext>(o =>
+    o.UseNpgsql("Host=localhost;Database=jobs;Username=postgres;Password=dev"));   // or UseSqlServer(...)
+
+    .AddEntityFrameworkCoreJobStore<AppDbContext>()
+```
+
+Create the table before the first job is enqueued, right after `builder.Build()`. This is enough to try it; in an
+application, use a migration instead:
+
+```csharp
+using (var scope = host.Services.CreateScope())
+{
+    await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreatedAsync();
+}
+```
+
+Start the program in two terminals to see two workers share the jobs. Migrations, deleting old jobs and everything else is
+in the [database guide](https://github.com/erfan-alk82/JobManagement/blob/main/docs/entity-framework-core.md).
 
 ## Enqueueing
 
@@ -174,7 +223,8 @@ Implement `IJobEventSink` to forward events to your telemetry, or call `AddJobMa
 
 - .NET Framework and .NET Standard 2.0 are not supported: `IJobStore` uses default interface methods.
 - No recurring (cron) jobs; enqueue the next run from the handler or use a scheduler in front.
-- No database provider is included. The in-memory store loses its jobs on restart and works in one process only.
+- The included in-memory store loses its jobs on restart and works in one process only. Ready-made durable stores exist
+  for PostgreSQL and SQL Server.
 
 ## Contributing
 

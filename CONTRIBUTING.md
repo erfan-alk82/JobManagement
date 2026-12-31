@@ -16,12 +16,19 @@ dotnet run --project SampleWorker     # console sample with every kind of job
 dotnet run --project Playground       # browser playground on http://localhost:5080
 ```
 
+The tests of `JobManagement.EntityFrameworkCore` start PostgreSQL and SQL Server in containers, so they need
+[Docker](https://docs.docker.com/get-started/get-docker/) with Linux containers. Without it, leave them out:
+
+```bash
+dotnet test --filter "Category!=Database"
+```
+
 ## Making a change
 
 1. Branch from `main`.
 2. Add a test that fails without your change. Engine tests use `EngineHarness`, which has a clock you control.
 3. If you change the public API, `PublicApiTests` fails and writes `PublicApi.received.txt` next to the test binaries.
-   Copy it over `JobManagement.Tests/Compatibility/PublicApi.approved.txt`.
+   Copy it over `Compatibility/PublicApi.approved.txt` in the test project that failed.
 4. Describe user-visible changes under "Unreleased" in [CHANGELOG.md](CHANGELOG.md).
 5. Open a pull request. CI builds and tests it on Linux and Windows.
 

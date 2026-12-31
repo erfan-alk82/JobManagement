@@ -1,5 +1,8 @@
 # Writing a job store
 
+For PostgreSQL and SQL Server there is a ready-made store, see
+[Jobs in your database](entity-framework-core.md). Read on for anything else.
+
 Implement [`IJobStore`](../JobManagement/Abstractions/Persistence/IJobStore.cs) and register it instead of the
 in-memory store:
 
@@ -8,7 +11,9 @@ services.AddSingleton<IJobStore, PostgresJobStore>();
 ```
 
 The engine is a singleton, so the store must be one too and has to be safe to call from several threads.
-[`InMemoryJobStore`](../JobManagement/Stores/InMemory/InMemoryJobStore.cs) is a complete reference.
+[`InMemoryJobStore`](../JobManagement/Stores/InMemory/InMemoryJobStore.cs) is a complete reference, and
+[`JobStoreContractTests`](../JobManagement.EntityFrameworkCore.Tests/JobStoreContractTests.cs) are tests you can run
+against your own store.
 
 ## What the engine relies on
 
