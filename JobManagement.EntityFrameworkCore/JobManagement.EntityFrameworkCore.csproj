@@ -46,6 +46,7 @@
          EF Core 8.0.0 to 8.0.9 bring a package with a known vulnerability (GHSA-qj66-m88j-hmgj). -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="8.0.10" Condition="'$(TargetFramework)' == 'net8.0'" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="$([MSBuild]::GetTargetFrameworkVersion($(TargetFramework))).0" Condition="'$(TargetFramework)' != 'net8.0'" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="9.0.23" />
     <PackageReference Include="Nerdbank.GitVersioning" Version="3.10.94" PrivateAssets="all" />
   </ItemGroup>
 
