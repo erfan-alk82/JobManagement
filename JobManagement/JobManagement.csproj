@@ -15,11 +15,11 @@
   <!-- The package version comes from version.json plus the git history (Nerdbank.GitVersioning). -->
   <PropertyGroup>
     <PackageId>JobManagement</PackageId>
-    <Title>JobManagement</Title>
+    <Title>JobManagement - background jobs, task queue and cron scheduler for .NET</Title>
     <Authors>Erfan Alikhani</Authors>
     <Copyright>Copyright (c) 2026 Erfan Alikhani</Copyright>
-    <Description>Lightweight, storage-agnostic background jobs for .NET 8, 9, 10 and 11. Priorities, delayed and recurring (cron) jobs, retries with exponential backoff, dead-lettering, crash recovery, timeouts, cancellation, pause/resume and parallel workers. Keep jobs in the database you already use by implementing one interface, or start with the included in-memory store.</Description>
-    <PackageTags>background-jobs jobs job-queue job-scheduler cron recurring-jobs background-worker task-queue queue worker scheduling retry backoff dead-letter hosted-service dependency-injection aot</PackageTags>
+    <Description>Background jobs, task queue and cron job scheduler for .NET 8, 9, 10 and 11. Enqueue a job in one line and process it in a hosted background service: fire and forget, delayed and recurring jobs, priorities, retries with exponential backoff, dead-lettering, crash recovery, timeouts, cancellation, pause/resume and parallel workers. Persistent jobs in PostgreSQL or SQL Server with JobManagement.EntityFrameworkCore, or in any storage by implementing one interface; an in-memory store is included. Lightweight, and ready for native AOT.</Description>
+    <PackageTags>background-jobs background job jobs job-queue queue task tasks task-queue job-scheduler scheduler scheduling cron recurring-jobs background-service hosted-service worker processing delayed retry dead-letter aot</PackageTags>
     <PackageProjectUrl>https://github.com/erfan-alk82/JobManagement</PackageProjectUrl>
     <PackageReleaseNotes>https://github.com/erfan-alk82/JobManagement/releases</PackageReleaseNotes>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
