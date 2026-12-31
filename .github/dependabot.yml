@@ -10,6 +10,12 @@ updates:
       analyzers-and-tests:
         patterns: ["*"]
         exclude-patterns: ["Microsoft.*"]
+    ignore:
+      # These follow the target framework; moving to the next .NET version is a deliberate change.
+      - dependency-name: "Microsoft.Extensions.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.AspNetCore.*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:

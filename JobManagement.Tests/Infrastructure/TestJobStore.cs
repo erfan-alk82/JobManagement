@@ -16,6 +16,11 @@ public sealed class TestJobStore(IClock clock) : IJobStore
 {
     private readonly InMemoryJobStore _inner = new(clock);
 
+    /// <summary>
+    ///     Gets or sets a result that replaces the one of the real store.
+    /// </summary>
+    public DequeueJobResult DequeueOverride { get; set; }
+
     public Task CreateAsync(Job job, CancellationToken cancellationToken = default)
     {
         return _inner.CreateAsync(job, cancellationToken);
@@ -38,7 +43,9 @@ public sealed class TestJobStore(IClock clock) : IJobStore
 
     public Task<DequeueJobResult> DequeueAsync(DequeueJobRequest request, CancellationToken cancellationToken = default)
     {
-        return _inner.DequeueAsync(request, cancellationToken);
+        return DequeueOverride is null
+            ? _inner.DequeueAsync(request, cancellationToken)
+            : Task.FromResult(DequeueOverride);
     }
 
     public Task<bool> RenewLeaseAsync(

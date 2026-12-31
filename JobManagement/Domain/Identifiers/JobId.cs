@@ -47,7 +47,7 @@ public readonly record struct JobId
     ///     Tries to parse a string into a <see cref="JobId" />.
     /// </summary>
     /// <returns>True if parsing succeeded.</returns>
-    public static bool TryParse(string value, out JobId jobId)
+    public static bool TryParse(string? value, out JobId jobId)
     {
         jobId = default;
         if (string.IsNullOrWhiteSpace(value))

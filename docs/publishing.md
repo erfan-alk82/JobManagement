@@ -1,9 +1,12 @@
 # Publishing
 
-Pushing to `main` publishes a new version when something in the package changed (the library, the README, the icon,
-`version.json` or the workflow itself). [publish.yml](../.github/workflows/publish.yml) tests, packs and pushes to
+Pushing to `main` publishes a new version when something in the package changed (the library, the icon, `version.json`,
+`Directory.Build.props` or the workflow itself). [publish.yml](../.github/workflows/publish.yml) tests, packs and pushes to
 [nuget.org](https://www.nuget.org/packages/JobManagement), then creates a `v<version>` tag and a GitHub release that
 lists the commits. Documentation, sample and playground changes do not publish anything.
+
+The page on nuget.org is built from the package: its text is [PACKAGE.md](../JobManagement/PACKAGE.md), and the
+description and tags are in `JobManagement.csproj`. Changes there show up with the next version.
 
 To publish without a change, run the workflow by hand from the Actions tab. That repeats the version of the current
 commit; if it is already on nuget.org, nothing happens.
@@ -16,10 +19,18 @@ changed, starting at 0. You never edit the last number: 1.0.0, 1.0.1, 1.0.2... A
 | You are releasing | Do this |
 |---|---|
 | A fix or small improvement | Nothing, just push |
-| New features | Change `version` to `1.1` |
+| New features | Raise the second number of `version`, for example to `1.2` |
 | Breaking changes | Change `version` to `2.0` |
 
+After a major release, set `PackageValidationBaselineVersion` in `JobManagement.csproj` to it. Packing fails when the API
+breaks users of that version.
+
 A version on nuget.org can be unlisted but never replaced or deleted.
+
+## Branch protection
+
+Two rulesets protect `main`: nobody can force-push or delete it, and pull requests need green CI. Administrators can
+bypass the second one, which keeps direct pushes possible. The rule names the CI jobs, so update it when you rename them.
 
 ## One-time setup
 

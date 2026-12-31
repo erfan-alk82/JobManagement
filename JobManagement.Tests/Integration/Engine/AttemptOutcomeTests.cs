@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using JobManagement.Abstractions.Handlers;
+using JobManagement.Abstractions.Persistence;
 using JobManagement.Domain.Enums;
 using JobManagement.Domain.Identifiers;
 using JobManagement.Domain.Models;
@@ -64,5 +65,14 @@ public sealed class AttemptOutcomeTests
         Job job = await harness.Store.GetAsync(id);
         job.ShouldBeStatus(JobStatus.Scheduled);
         job.State.RunAtUtc.Should().Be(DateTimeOffset.MaxValue);
+    }
+
+    [Fact]
+    public async Task IncompleteDequeueResultFromACustomStoreShouldCountAsNoJob()
+    {
+        var harness = new EngineHarness((_, _) => Task.FromResult(JobExecutionResult.Success()));
+        harness.Store.DequeueOverride = new DequeueJobResult { Found = true };
+
+        (await harness.Engine.TryProcessOneAsync()).Should().BeFalse();
     }
 }

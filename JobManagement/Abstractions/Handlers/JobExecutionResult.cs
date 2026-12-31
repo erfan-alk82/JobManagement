@@ -13,12 +13,12 @@ public sealed record JobExecutionResult
     /// <summary>
     ///     Gets the optional error message for failures.
     /// </summary>
-    public string Error { get; init; }
+    public string? Error { get; init; }
 
     /// <summary>
     ///     Gets the optional error details (stack trace, etc).
     /// </summary>
-    public string ErrorDetails { get; init; }
+    public string? ErrorDetails { get; init; }
 
     /// <summary>
     ///     Creates a success result.
@@ -36,7 +36,7 @@ public sealed record JobExecutionResult
     ///     Creates a failure result.
     /// </summary>
     /// <returns>The failure result.</returns>
-    public static JobExecutionResult Fail(string error, string details = null)
+    public static JobExecutionResult Fail(string error, string? details = null)
     {
         return new JobExecutionResult
         {

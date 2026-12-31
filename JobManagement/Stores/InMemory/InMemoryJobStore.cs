@@ -22,12 +22,16 @@ namespace JobManagement.Stores.InMemory;
 /// <param name="options">Optional configuration options.</param>
 public sealed class InMemoryJobStore(
     IClock clock,
-    InMemoryJobStoreOptions options = null) : IJobStore
+    InMemoryJobStoreOptions? options = null) : IJobStore
 {
     private readonly IClock _clock = clock ?? throw new ArgumentNullException(nameof(clock));
 
     // Every operation takes this lock: selecting a job and leasing it must be a single atomic step.
+#if NET9_0_OR_GREATER
     private readonly Lock _gate = new();
+#else
+    private readonly object _gate = new();
+#endif
     private readonly Dictionary<JobId, Job> _jobs = [];
     private readonly Dictionary<JobId, LeaseEntry> _leases = [];
     private DateTimeOffset _lastLeaseCleanupUtc;
@@ -38,7 +42,7 @@ public sealed class InMemoryJobStore(
     public InMemoryJobStoreOptions Options { get; } = options ?? new InMemoryJobStoreOptions();
 
     /// <inheritdoc />
-    public Task<Job> GetAsync(JobId jobId, CancellationToken cancellationToken = default)
+    public Task<Job?> GetAsync(JobId jobId, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         lock (_gate)
@@ -132,7 +136,7 @@ public sealed class InMemoryJobStore(
             DateTimeOffset now = _clock.UtcNow;
             CleanupExpiredLeases(now);
 
-            Job job = _jobs.Values
+            Job? job = _jobs.Values
                 .Where(j => IsReadyToRun(j, now) && !IsLeased(j.Id, now) && IsRequestedStatus(j, request))
                 .OrderByDescending(j => j.Definition.Priority)
                 .ThenBy(j => j.State.RunAtUtc ?? j.State.CreatedAtUtc)
@@ -274,14 +278,14 @@ public sealed class InMemoryJobStore(
                (query.CreatedFromUtc is null || state.CreatedAtUtc >= query.CreatedFromUtc) &&
                (query.CreatedToUtc is null || state.CreatedAtUtc <= query.CreatedToUtc) &&
                (query.Tags is null || query.Tags.All(tag =>
-                   state.Tags.TryGetValue(tag.Key, out string value) && value == tag.Value));
+                   state.Tags.TryGetValue(tag.Key, out string? value) && value == tag.Value));
     }
 
     private bool TryTransition(JobId jobId, Func<Job, JobStatus> selectNext)
     {
         lock (_gate)
         {
-            if (!_jobs.TryGetValue(jobId, out Job job))
+            if (!_jobs.TryGetValue(jobId, out Job? job))
             {
                 return false;
             }

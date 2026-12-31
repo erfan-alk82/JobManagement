@@ -27,7 +27,11 @@ jobs:
 
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: |
+            8.0.x
+            9.0.x
+            10.0.x
+            11.0.x
 
       # Debug is the strict configuration: analyzers run and warnings are errors.
       - run: dotnet build JobManagement.sln -c Debug
@@ -51,7 +55,7 @@ jobs:
 
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: 11.0.x
 
       - run: dotnet pack JobManagement/JobManagement.csproj -c Release -o artifacts
 

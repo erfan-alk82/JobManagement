@@ -40,21 +40,21 @@ namespace JobManagement.Abstractions.Handlers
     public interface IJobHandlerRegistry
     {
         System.Collections.Generic.IReadOnlyCollection<JobManagement.Abstractions.Handlers.IJobHandler> Handlers { get; }
-        bool TryResolve(string type, out JobManagement.Abstractions.Handlers.IJobHandler handler);
+        bool TryResolve(string type, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out JobManagement.Abstractions.Handlers.IJobHandler? handler);
     }
     public sealed class InMemoryJobHandlerRegistry : JobManagement.Abstractions.Handlers.IJobHandlerRegistry
     {
         public InMemoryJobHandlerRegistry(System.Collections.Generic.IEnumerable<JobManagement.Abstractions.Handlers.IJobHandler> handlers) { }
         public System.Collections.Generic.IReadOnlyCollection<JobManagement.Abstractions.Handlers.IJobHandler> Handlers { get; }
-        public bool TryResolve(string type, out JobManagement.Abstractions.Handlers.IJobHandler handler) { }
+        public bool TryResolve(string type, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out JobManagement.Abstractions.Handlers.IJobHandler? handler) { }
     }
     public sealed class JobExecutionResult : System.IEquatable<JobManagement.Abstractions.Handlers.JobExecutionResult>
     {
         public JobExecutionResult() { }
-        public string Error { get; init; }
-        public string ErrorDetails { get; init; }
+        public string? Error { get; init; }
+        public string? ErrorDetails { get; init; }
         public bool Succeeded { get; init; }
-        public static JobManagement.Abstractions.Handlers.JobExecutionResult Fail(string error, string details = null) { }
+        public static JobManagement.Abstractions.Handlers.JobExecutionResult Fail(string error, string? details = null) { }
         public static JobManagement.Abstractions.Handlers.JobExecutionResult Success() { }
     }
     public abstract class JobHandler<TPayload> : JobManagement.Abstractions.Handlers.IJobHandler
@@ -72,15 +72,24 @@ namespace JobManagement.Abstractions.Persistence
         public DequeueJobRequest() { }
         public System.TimeSpan LeaseDuration { get; init; }
         public int ScanLimit { get; init; }
-        public System.Collections.Generic.IReadOnlyCollection<JobManagement.Domain.Enums.JobStatus> Statuses { get; init; }
+        public System.Collections.Generic.IReadOnlyCollection<JobManagement.Domain.Enums.JobStatus>? Statuses { get; init; }
         public string WorkerId { get; init; }
     }
     public sealed class DequeueJobResult : System.IEquatable<JobManagement.Abstractions.Persistence.DequeueJobResult>
     {
         public DequeueJobResult() { }
+        [System.Diagnostics.CodeAnalysis.MemberNotNullWhen(true, new string?[]?[] {
+                "Job",
+                "Lease"})]
+        [get: System.Diagnostics.CodeAnalysis.MemberNotNullWhen(true, new string?[]?[] {
+                "Job",
+                "Lease"})]
+        [set: System.Diagnostics.CodeAnalysis.MemberNotNullWhen(true, new string?[]?[] {
+                "Job",
+                "Lease"})]
         public bool Found { get; init; }
-        public JobManagement.Domain.Models.Job Job { get; init; }
-        public JobManagement.Abstractions.Persistence.JobLease Lease { get; init; }
+        public JobManagement.Domain.Models.Job? Job { get; init; }
+        public JobManagement.Abstractions.Persistence.JobLease? Lease { get; init; }
         public static JobManagement.Abstractions.Persistence.DequeueJobResult Empty() { }
         public static JobManagement.Abstractions.Persistence.DequeueJobResult Success(JobManagement.Domain.Models.Job job, JobManagement.Abstractions.Persistence.JobLease lease) { }
     }
@@ -91,7 +100,7 @@ namespace JobManagement.Abstractions.Persistence
         System.Threading.Tasks.Task CreateAsync(JobManagement.Domain.Models.Job job, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<JobManagement.Abstractions.Persistence.DequeueJobResult> DequeueAsync(JobManagement.Abstractions.Persistence.DequeueJobRequest request, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<bool> FailAsync(JobManagement.Domain.Identifiers.JobId jobId, string leaseToken, JobManagement.Domain.Models.Job jobSnapshot, System.Threading.CancellationToken cancellationToken = default);
-        System.Threading.Tasks.Task<JobManagement.Domain.Models.Job> GetAsync(JobManagement.Domain.Identifiers.JobId jobId, System.Threading.CancellationToken cancellationToken = default);
+        System.Threading.Tasks.Task<JobManagement.Domain.Models.Job?> GetAsync(JobManagement.Domain.Identifiers.JobId jobId, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<bool> MarkRunningAsync(JobManagement.Domain.Identifiers.JobId jobId, string leaseToken, JobManagement.Domain.Models.Job jobSnapshot, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<bool> PauseAsync(JobManagement.Domain.Identifiers.JobId jobId, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<JobManagement.Domain.Results.PagedResult<JobManagement.Domain.Models.Job>> QueryAsync(JobManagement.Domain.Requests.JobQuery query, System.Threading.CancellationToken cancellationToken = default);
@@ -113,13 +122,13 @@ namespace JobManagement.Abstractions.Serialization
 {
     public interface IJobPayloadSerializer
     {
-        T Deserialize<T>(string body);
+        T? Deserialize<T>(string body);
         string Serialize<T>(T value);
     }
     public sealed class JsonJobPayloadSerializer : JobManagement.Abstractions.Serialization.IJobPayloadSerializer
     {
-        public JsonJobPayloadSerializer(System.Text.Json.JsonSerializerOptions options = null) { }
-        public T Deserialize<T>(string body) { }
+        public JsonJobPayloadSerializer(System.Text.Json.JsonSerializerOptions? options = null) { }
+        public T? Deserialize<T>(string body) { }
         public string Serialize<T>(T value) { }
     }
 }
@@ -127,17 +136,17 @@ namespace JobManagement.Abstractions.Telemetry
 {
     public interface IJobEventSink
     {
-        void Emit(JobManagement.Domain.Identifiers.JobId jobId, string eventName, System.DateTimeOffset utcTimestamp, string details = null);
+        void Emit(JobManagement.Domain.Identifiers.JobId jobId, string eventName, System.DateTimeOffset utcTimestamp, string? details = null);
     }
     public sealed class LoggingJobEventSink : JobManagement.Abstractions.Telemetry.IJobEventSink
     {
         public LoggingJobEventSink(Microsoft.Extensions.Logging.ILogger<JobManagement.Abstractions.Telemetry.LoggingJobEventSink> logger) { }
-        public void Emit(JobManagement.Domain.Identifiers.JobId jobId, string eventName, System.DateTimeOffset utcTimestamp, string details = null) { }
+        public void Emit(JobManagement.Domain.Identifiers.JobId jobId, string eventName, System.DateTimeOffset utcTimestamp, string? details = null) { }
     }
     public sealed class NullJobEventSink : JobManagement.Abstractions.Telemetry.IJobEventSink
     {
         public NullJobEventSink() { }
-        public void Emit(JobManagement.Domain.Identifiers.JobId jobId, string eventName, System.DateTimeOffset utcTimestamp, string details = null) { }
+        public void Emit(JobManagement.Domain.Identifiers.JobId jobId, string eventName, System.DateTimeOffset utcTimestamp, string? details = null) { }
     }
 }
 namespace JobManagement.DependencyInjection
@@ -148,11 +157,11 @@ namespace JobManagement.DependencyInjection
     }
     public static class ServiceCollectionExtensions
     {
-        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddInMemoryJobStore(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Action<JobManagement.Stores.InMemory.InMemoryJobStoreOptions> configure = null) { }
-        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddJobHandler<THandler>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddInMemoryJobStore(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Action<JobManagement.Stores.InMemory.InMemoryJobStoreOptions>? configure = null) { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddJobHandler<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  THandler>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
             where THandler :  class, JobManagement.Abstractions.Handlers.IJobHandler { }
-        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddJobManagement(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Action<JobManagement.Abstractions.Execution.JobEngineOptions> configure = null) { }
-        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddJobWorker(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Action<JobManagement.Hosting.JobWorkerOptions> configure = null) { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddJobManagement(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Action<JobManagement.Abstractions.Execution.JobEngineOptions>? configure = null) { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddJobWorker(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Action<JobManagement.Hosting.JobWorkerOptions>? configure = null) { }
     }
 }
 namespace JobManagement.Domain.Enums
@@ -196,7 +205,7 @@ namespace JobManagement.Domain.Identifiers
         public override string ToString() { }
         public static JobManagement.Domain.Identifiers.JobId New() { }
         public static JobManagement.Domain.Identifiers.JobId Parse(string value) { }
-        public static bool TryParse(string value, out JobManagement.Domain.Identifiers.JobId jobId) { }
+        public static bool TryParse(string? value, out JobManagement.Domain.Identifiers.JobId jobId) { }
     }
     public readonly struct JobRunId : System.IEquatable<JobManagement.Domain.Identifiers.JobRunId>
     {
@@ -226,12 +235,12 @@ namespace JobManagement.Domain.Models
     {
         public JobAttempt() { }
         public int AttemptNumber { get; init; }
-        public string Error { get; init; }
-        public string ErrorDetails { get; init; }
+        public string? Error { get; init; }
+        public string? ErrorDetails { get; init; }
         public System.DateTimeOffset? FinishedAtUtc { get; init; }
         public JobManagement.Domain.Identifiers.JobRunId RunId { get; init; }
         public System.DateTimeOffset StartedAtUtc { get; init; }
-        public JobManagement.Domain.Models.JobAttempt Fail(System.DateTimeOffset finishedAtUtc, string error, string errorDetails = null) { }
+        public JobManagement.Domain.Models.JobAttempt Fail(System.DateTimeOffset finishedAtUtc, string error, string? errorDetails = null) { }
         public JobManagement.Domain.Models.JobAttempt Succeed(System.DateTimeOffset finishedAtUtc) { }
         public static JobManagement.Domain.Models.JobAttempt Start(int attemptNumber, System.DateTimeOffset startedAtUtc) { }
     }
@@ -239,7 +248,7 @@ namespace JobManagement.Domain.Models
     {
         public JobDefinition(JobManagement.Domain.ValueObjects.JobPayload payload) { }
         public System.TimeSpan? AttemptTimeout { get; init; }
-        public string DisplayName { get; init; }
+        public string? DisplayName { get; init; }
         public JobManagement.Domain.ValueObjects.JobPayload Payload { get; init; }
         public JobManagement.Domain.Enums.JobPriority Priority { get; set; }
         public JobManagement.Domain.ValueObjects.RetryPolicy RetryPolicy { get; set; }
@@ -249,9 +258,9 @@ namespace JobManagement.Domain.Models
         public JobState() { }
         public int AttemptCount { get; }
         public System.Collections.Generic.IReadOnlyList<JobManagement.Domain.Models.JobAttempt> Attempts { get; set; }
-        public string CorrelationId { get; set; }
+        public string? CorrelationId { get; set; }
         public System.DateTimeOffset CreatedAtUtc { get; set; }
-        public JobManagement.Domain.Models.JobAttempt LastAttempt { get; }
+        public JobManagement.Domain.Models.JobAttempt? LastAttempt { get; }
         public System.DateTimeOffset? RunAtUtc { get; set; }
         public JobManagement.Domain.Enums.JobStatus Status { get; set; }
         public System.Collections.Generic.IReadOnlyDictionary<string, string> Tags { get; set; }
@@ -264,25 +273,25 @@ namespace JobManagement.Domain.Requests
     {
         public EnqueueJobRequest(JobManagement.Domain.ValueObjects.JobPayload payload) { }
         public System.TimeSpan? AttemptTimeout { get; init; }
-        public string CorrelationId { get; init; }
-        public string DisplayName { get; init; }
+        public string? CorrelationId { get; init; }
+        public string? DisplayName { get; init; }
         public JobManagement.Domain.ValueObjects.JobPayload Payload { get; init; }
         public JobManagement.Domain.Enums.JobPriority Priority { get; init; }
-        public JobManagement.Domain.ValueObjects.RetryPolicy RetryPolicy { get; init; }
+        public JobManagement.Domain.ValueObjects.RetryPolicy? RetryPolicy { get; init; }
         public System.DateTimeOffset? RunAtUtc { get; init; }
-        public System.Collections.Generic.IReadOnlyDictionary<string, string> Tags { get; init; }
+        public System.Collections.Generic.IReadOnlyDictionary<string, string>? Tags { get; init; }
     }
     public sealed class JobQuery : System.IEquatable<JobManagement.Domain.Requests.JobQuery>
     {
         public JobQuery() { }
-        public string ContinuationToken { get; init; }
-        public string CorrelationId { get; init; }
+        public string? ContinuationToken { get; init; }
+        public string? CorrelationId { get; init; }
         public System.DateTimeOffset? CreatedFromUtc { get; init; }
         public System.DateTimeOffset? CreatedToUtc { get; init; }
         public int PageSize { get; init; }
-        public System.Collections.Generic.IReadOnlyCollection<JobManagement.Domain.Enums.JobStatus> Statuses { get; init; }
-        public System.Collections.Generic.IReadOnlyDictionary<string, string> Tags { get; init; }
-        public System.Collections.Generic.IReadOnlyCollection<string> Types { get; init; }
+        public System.Collections.Generic.IReadOnlyCollection<JobManagement.Domain.Enums.JobStatus>? Statuses { get; init; }
+        public System.Collections.Generic.IReadOnlyDictionary<string, string>? Tags { get; init; }
+        public System.Collections.Generic.IReadOnlyCollection<string>? Types { get; init; }
     }
 }
 namespace JobManagement.Domain.Results
@@ -295,7 +304,7 @@ namespace JobManagement.Domain.Results
     public sealed class PagedResult<T> : System.IEquatable<JobManagement.Domain.Results.PagedResult<T>>
     {
         public PagedResult() { }
-        public string ContinuationToken { get; init; }
+        public string? ContinuationToken { get; init; }
         public System.Collections.Generic.IReadOnlyList<T> Items { get; init; }
     }
 }
@@ -303,9 +312,9 @@ namespace JobManagement.Domain.ValueObjects
 {
     public sealed class JobPayload : System.IEquatable<JobManagement.Domain.ValueObjects.JobPayload>
     {
-        public JobPayload(string type, string body, string contentType = null, System.Collections.Generic.IReadOnlyDictionary<string, string> headers = null) { }
+        public JobPayload(string type, string body, string? contentType = null, System.Collections.Generic.IReadOnlyDictionary<string, string>? headers = null) { }
         public string Body { get; }
-        public string ContentType { get; }
+        public string? ContentType { get; }
         public System.Collections.Generic.IReadOnlyDictionary<string, string> Headers { get; }
         public string Type { get; }
     }
@@ -340,7 +349,7 @@ namespace JobManagement.Execution
 {
     public sealed class JobEngine : JobManagement.Abstractions.Execution.IJobEngine
     {
-        public JobEngine(JobManagement.Abstractions.Persistence.IJobStore store, JobManagement.Abstractions.Handlers.IJobHandlerRegistry handlers, JobManagement.Abstractions.Clock.IClock clock, JobManagement.Abstractions.Telemetry.IJobEventSink events = null, JobManagement.Abstractions.Execution.JobEngineOptions options = null) { }
+        public JobEngine(JobManagement.Abstractions.Persistence.IJobStore store, JobManagement.Abstractions.Handlers.IJobHandlerRegistry handlers, JobManagement.Abstractions.Clock.IClock clock, JobManagement.Abstractions.Telemetry.IJobEventSink? events = null, JobManagement.Abstractions.Execution.JobEngineOptions? options = null) { }
         public System.Threading.Tasks.Task<bool> CancelAsync(JobManagement.Domain.Identifiers.JobId jobId, System.Threading.CancellationToken cancellationToken = default) { }
         public System.Threading.Tasks.Task<JobManagement.Domain.Results.EnqueueJobResult> EnqueueAsync(JobManagement.Domain.Requests.EnqueueJobRequest request, System.Threading.CancellationToken cancellationToken = default) { }
         public System.Threading.Tasks.Task<bool> PauseAsync(JobManagement.Domain.Identifiers.JobId jobId, System.Threading.CancellationToken cancellationToken = default) { }
@@ -367,14 +376,14 @@ namespace JobManagement.Stores.InMemory
 {
     public sealed class InMemoryJobStore : JobManagement.Abstractions.Persistence.IJobStore
     {
-        public InMemoryJobStore(JobManagement.Abstractions.Clock.IClock clock, JobManagement.Stores.InMemory.InMemoryJobStoreOptions options = null) { }
+        public InMemoryJobStore(JobManagement.Abstractions.Clock.IClock clock, JobManagement.Stores.InMemory.InMemoryJobStoreOptions? options = null) { }
         public JobManagement.Stores.InMemory.InMemoryJobStoreOptions Options { get; }
         public System.Threading.Tasks.Task<bool> CancelAsync(JobManagement.Domain.Identifiers.JobId jobId, System.Threading.CancellationToken cancellationToken = default) { }
         public System.Threading.Tasks.Task<bool> CompleteAsync(JobManagement.Domain.Identifiers.JobId jobId, string leaseToken, JobManagement.Domain.Models.Job jobSnapshot, System.Threading.CancellationToken cancellationToken = default) { }
         public System.Threading.Tasks.Task CreateAsync(JobManagement.Domain.Models.Job job, System.Threading.CancellationToken cancellationToken = default) { }
         public System.Threading.Tasks.Task<JobManagement.Abstractions.Persistence.DequeueJobResult> DequeueAsync(JobManagement.Abstractions.Persistence.DequeueJobRequest request, System.Threading.CancellationToken cancellationToken = default) { }
         public System.Threading.Tasks.Task<bool> FailAsync(JobManagement.Domain.Identifiers.JobId jobId, string leaseToken, JobManagement.Domain.Models.Job jobSnapshot, System.Threading.CancellationToken cancellationToken = default) { }
-        public System.Threading.Tasks.Task<JobManagement.Domain.Models.Job> GetAsync(JobManagement.Domain.Identifiers.JobId jobId, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.Task<JobManagement.Domain.Models.Job?> GetAsync(JobManagement.Domain.Identifiers.JobId jobId, System.Threading.CancellationToken cancellationToken = default) { }
         public System.Threading.Tasks.Task<bool> MarkRunningAsync(JobManagement.Domain.Identifiers.JobId jobId, string leaseToken, JobManagement.Domain.Models.Job jobSnapshot, System.Threading.CancellationToken cancellationToken = default) { }
         public System.Threading.Tasks.Task<bool> PauseAsync(JobManagement.Domain.Identifiers.JobId jobId, System.Threading.CancellationToken cancellationToken = default) { }
         public System.Threading.Tasks.Task<JobManagement.Domain.Results.PagedResult<JobManagement.Domain.Models.Job>> QueryAsync(JobManagement.Domain.Requests.JobQuery query, System.Threading.CancellationToken cancellationToken = default) { }

@@ -5,6 +5,17 @@ Notable changes for users of the package. Every published version also has a
 
 ## Unreleased
 
+## 1.1.0
+
+### Added
+
+- Support for .NET 8, .NET 9 and .NET 11, next to .NET 10. Each one depends on the matching `Microsoft.Extensions`
+  packages, starting at the first version.
+- Nullable annotations on the whole public API. Projects with nullable enabled may see new compiler warnings where a
+  value can be null, for example the result of `IJobStore.GetAsync`.
+- Trimming and native AOT support. `JsonJobPayloadSerializer` accepts options with a source-generated context.
+- A README made for nuget.org.
+
 ## 1.0.0
 
 ### Added

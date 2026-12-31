@@ -41,5 +41,5 @@ public sealed record JobDefinition
     /// <summary>
     ///     Gets the optional name (human-friendly).
     /// </summary>
-    public string DisplayName { get; init; }
+    public string? DisplayName { get; init; }
 }

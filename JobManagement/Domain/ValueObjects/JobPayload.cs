@@ -17,8 +17,8 @@ public sealed record JobPayload
     public JobPayload(
         string type,
         string body,
-        string contentType = null,
-        IReadOnlyDictionary<string, string> headers = null)
+        string? contentType = null,
+        IReadOnlyDictionary<string, string>? headers = null)
     {
         if (string.IsNullOrWhiteSpace(type))
         {
@@ -39,7 +39,7 @@ public sealed record JobPayload
     /// <summary>
     ///     Gets optional content type describing how <see cref="Body" /> is encoded (e.g., "application/json").
     /// </summary>
-    public string ContentType { get; }
+    public string? ContentType { get; }
 
     /// <summary>
     ///     Gets the raw payload body (e.g., JSON, msgpack, or plain text).

@@ -45,8 +45,8 @@ public sealed class JobEngine : IJobEngine
         IJobStore store,
         IJobHandlerRegistry handlers,
         IClock clock,
-        IJobEventSink events = null,
-        JobEngineOptions options = null)
+        IJobEventSink? events = null,
+        JobEngineOptions? options = null)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _handlers = handlers ?? throw new ArgumentNullException(nameof(handlers));
@@ -124,7 +124,7 @@ public sealed class JobEngine : IJobEngine
         _events.Emit(jobId, "job.cancelled", _clock.UtcNow);
 
         // Jobs running in other processes are stopped by their next lease renewal instead.
-        if (_running.TryGetValue(jobId, out CancellationTokenSource attempt))
+        if (_running.TryGetValue(jobId, out CancellationTokenSource? attempt))
         {
             await StopAttemptAsync(attempt).ConfigureAwait(false);
         }
@@ -299,7 +299,7 @@ public sealed class JobEngine : IJobEngine
         CancellationToken cancellationToken)
     {
         string payloadType = job.Definition.Payload.Type;
-        if (!_handlers.TryResolve(payloadType, out IJobHandler handler))
+        if (!_handlers.TryResolve(payloadType, out IJobHandler? handler))
         {
             return JobExecutionResult.Fail("HandlerNotFound", $"No handler registered for type '{payloadType}'.");
         }
@@ -405,7 +405,7 @@ public sealed class JobEngine : IJobEngine
         _events.Emit(finalJob.Id, "job.succeeded", now, $"attempt={finalJob.State.AttemptCount}");
     }
 
-    private async Task HandleFailureAsync(Job job, JobLease lease, string error, string details)
+    private async Task HandleFailureAsync(Job job, JobLease lease, string error, string? details)
     {
         DateTimeOffset now = _clock.UtcNow;
         Job failedJob = ReplaceLastAttempt(job, attempt => attempt.Fail(now, error, details))
@@ -454,7 +454,7 @@ public sealed class JobEngine : IJobEngine
 
     private async Task HandleLostLeaseAsync(JobId jobId, JobLease lease)
     {
-        Job current = await _store.GetAsync(jobId, CancellationToken.None).ConfigureAwait(false);
+        Job? current = await _store.GetAsync(jobId, CancellationToken.None).ConfigureAwait(false);
         if (current?.State.Status is JobStatus.Cancelled or JobStatus.Paused)
         {
             // Someone deliberately took the job away; discarding this attempt is the expected outcome.

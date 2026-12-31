@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace JobManagement.Abstractions.Handlers;
 
 /// <summary>
@@ -16,5 +18,5 @@ public interface IJobHandlerRegistry
     /// <param name="type">Payload type string.</param>
     /// <param name="handler">Resolved handler.</param>
     /// <returns>True if a handler was found.</returns>
-    bool TryResolve(string type, out IJobHandler handler);
+    bool TryResolve(string type, [NotNullWhen(true)] out IJobHandler? handler);
 }

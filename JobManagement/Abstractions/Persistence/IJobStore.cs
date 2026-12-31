@@ -24,7 +24,7 @@ public interface IJobStore
     ///     Gets a job by id.
     /// </summary>
     /// <returns>A <see cref="Task" /> representing the asynchronous operation.</returns>
-    Task<Job> GetAsync(JobId jobId, CancellationToken cancellationToken = default);
+    Task<Job?> GetAsync(JobId jobId, CancellationToken cancellationToken = default);
 
     /// <summary>
     ///     Updates an existing job (full replace or upsert is store-defined, but must be consistent).

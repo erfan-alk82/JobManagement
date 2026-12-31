@@ -1,6 +1,6 @@
 # JobManagement
 
-Storage-agnostic background job library for .NET 10, published on NuGet as `JobManagement`. See README.md for what it
+Storage-agnostic background job library for .NET 8 to 11, published on NuGet as `JobManagement`. See README.md for what it
 does and CONTRIBUTING.md for the workflow.
 
 ## Commands
@@ -31,7 +31,12 @@ dotnet run --project Playground                         # http://localhost:5080
 - `DequeueAsync` must also return running jobs with an expired lease. That is the crash recovery.
 - New `IJobStore` members need a default implementation. Keep docs/custom-job-store.md in step with the contract.
 - Public API changes need `Compatibility/PublicApi.approved.txt` and CHANGELOG.md updated.
-- C# files have no newline at the end (StyleCop SA1518) and nullable reference types are off.
+- C# files have no newline at the end (StyleCop SA1518). Nullable reference types are on in `JobManagement/` and off in
+  the tests and the playground.
+- The library must build for net8.0: guard newer APIs with `#if`. net11.0 is only built when the SDK is 11 or later.
+- The library is AOT-compatible. Do not add reflection, and do not suppress trim warnings without a reason.
+- `JobManagement/PACKAGE.md` is the nuget.org page (no Mermaid there); `README.md` is the GitHub page. Keep both quick
+  starts identical.
 
 ## Publishing
 

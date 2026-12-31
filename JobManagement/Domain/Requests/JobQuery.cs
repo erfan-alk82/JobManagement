@@ -11,22 +11,22 @@ public sealed record JobQuery
     /// <summary>
     ///     Gets the optional status filter.
     /// </summary>
-    public IReadOnlyCollection<JobStatus> Statuses { get; init; }
+    public IReadOnlyCollection<JobStatus>? Statuses { get; init; }
 
     /// <summary>
     ///     Gets the optional payload type filter.
     /// </summary>
-    public IReadOnlyCollection<string> Types { get; init; }
+    public IReadOnlyCollection<string>? Types { get; init; }
 
     /// <summary>
     ///     Gets the optional correlation id filter.
     /// </summary>
-    public string CorrelationId { get; init; }
+    public string? CorrelationId { get; init; }
 
     /// <summary>
     ///     Gets the optional tag filters (must match all provided key/value pairs).
     /// </summary>
-    public IReadOnlyDictionary<string, string> Tags { get; init; }
+    public IReadOnlyDictionary<string, string>? Tags { get; init; }
 
     /// <summary>
     ///     Gets the optional created-from filter (UTC).
@@ -46,5 +46,5 @@ public sealed record JobQuery
     /// <summary>
     ///     Gets the paging continuation token (storage-defined).
     /// </summary>
-    public string ContinuationToken { get; init; }
+    public string? ContinuationToken { get; init; }
 }

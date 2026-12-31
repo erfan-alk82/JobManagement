@@ -14,5 +14,5 @@ public sealed record PagedResult<T>
     /// <summary>
     ///     Gets the continuation token (storage-defined). Null means no more pages.
     /// </summary>
-    public string ContinuationToken { get; init; }
+    public string? ContinuationToken { get; init; }
 }

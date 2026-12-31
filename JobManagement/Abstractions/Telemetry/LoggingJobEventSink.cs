@@ -14,7 +14,7 @@ public sealed class LoggingJobEventSink(ILogger<LoggingJobEventSink> logger) : I
     private readonly ILogger<LoggingJobEventSink> _logger = logger ?? throw new ArgumentNullException(nameof(logger));
 
     /// <inheritdoc />
-    public void Emit(JobId jobId, string eventName, DateTimeOffset utcTimestamp, string details = null)
+    public void Emit(JobId jobId, string eventName, DateTimeOffset utcTimestamp, string? details = null)
     {
         LogLevel level;
 
