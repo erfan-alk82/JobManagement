@@ -4,8 +4,9 @@ Thanks for helping. For anything larger than a small fix, please open an issue f
 
 ## Setup
 
-You need the [.NET 10 SDK](https://dotnet.microsoft.com/download) and a full clone (the version is computed from the
-git history, so `--depth 1` does not build). Or open the repository in
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download) or later and a full clone (the version is computed
+from the git history, so `--depth 1` does not build). `net11.0` is only built with the .NET 11 SDK; CI always builds and
+tests every framework. Or open the repository in
 [GitHub Codespaces](https://codespaces.new/erfan-alk82/JobManagement), which has everything installed.
 
 ```bash
@@ -26,6 +27,8 @@ dotnet run --project Playground       # browser playground on http://localhost:5
 
 Use [conventional commit](https://www.conventionalcommits.org) subjects such as `fix: keep lease during renewal`. They
 become the release notes.
+
+Packing compares the API with the baseline version in `JobManagement.csproj` and fails on breaking changes.
 
 New members on `IJobStore` need a default implementation: users implement that interface, and an update must not break
 their build.

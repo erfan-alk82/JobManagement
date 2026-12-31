@@ -25,7 +25,7 @@ public interface IJobPayloadSerializer
     /// <param name="body">The serialized payload string.</param>
     /// <returns>
     ///     An instance of <typeparamref name="T" /> created from the provided
-    ///     <paramref name="body" />.
+    ///     <paramref name="body" />, or null when the body represents null.
     /// </returns>
-    T Deserialize<T>(string body);
+    T? Deserialize<T>(string body);
 }

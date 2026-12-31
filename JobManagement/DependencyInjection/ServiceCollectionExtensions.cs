@@ -9,6 +9,7 @@ using JobManagement.Hosting;
 using JobManagement.Stores.InMemory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using System.Diagnostics.CodeAnalysis;
 
 namespace JobManagement.DependencyInjection;
 
@@ -27,7 +28,7 @@ public static class ServiceCollectionExtensions
     /// <returns>The same service collection, for chaining.</returns>
     public static IServiceCollection AddJobManagement(
         this IServiceCollection services,
-        Action<JobEngineOptions> configure = null)
+        Action<JobEngineOptions>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(services);
         var options = new JobEngineOptions();
@@ -53,7 +54,7 @@ public static class ServiceCollectionExtensions
     /// <returns>The same service collection, for chaining.</returns>
     public static IServiceCollection AddInMemoryJobStore(
         this IServiceCollection services,
-        Action<InMemoryJobStoreOptions> configure = null)
+        Action<InMemoryJobStoreOptions>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(services);
 
@@ -76,7 +77,8 @@ public static class ServiceCollectionExtensions
     /// <typeparam name="THandler">Handler type.</typeparam>
     /// <param name="services">Service collection.</param>
     /// <returns>The same service collection, for chaining.</returns>
-    public static IServiceCollection AddJobHandler<THandler>(this IServiceCollection services)
+    public static IServiceCollection AddJobHandler<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] THandler>(
+        this IServiceCollection services)
         where THandler : class, IJobHandler
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -92,7 +94,7 @@ public static class ServiceCollectionExtensions
     /// <returns>The same service collection, for chaining.</returns>
     public static IServiceCollection AddJobWorker(
         this IServiceCollection services,
-        Action<JobWorkerOptions> configure = null)
+        Action<JobWorkerOptions>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(services);
         var options = new JobWorkerOptions();

@@ -13,13 +13,14 @@ retries, timeouts and crash recovery; you decide where jobs are kept by implemen
 - **Control**: schedule, prioritize, cancel, pause and resume jobs, including running ones for cancel.
 - **Storage-agnostic**: an in-memory store is included; [write your own](https://github.com/erfan-alk82/JobManagement/blob/main/docs/custom-job-store.md) for production.
 - **Small**: depends only on the `Microsoft.Extensions` hosting and logging abstractions.
+- **Modern**: nullable annotations, and ready for trimming and native AOT.
 
 **Try it without installing anything:** [playground in your browser](https://erfan-alk82.github.io/JobManagement/) ·
 [open in GitHub Codespaces](https://codespaces.new/erfan-alk82/JobManagement)
 
 ## Quick start
 
-Requires .NET 10 or later.
+Works on .NET 8, 9, 10 and 11.
 
 ```bash
 dotnet new worker -n MyWorker
@@ -142,6 +143,21 @@ the retry policy.
 | `JobWorkerOptions.IdleDelay` | 300 ms | Pause between polls when there is no work |
 | `JobWorkerOptions.ErrorDelay` | 2 s | Pause after an unexpected error, such as the store being down |
 
+## Trimming and native AOT
+
+The library is trim- and AOT-safe. Reflection-based JSON is off in such apps, so give the payload serializer a
+source-generated context before calling `AddJobManagement()`. Without the web defaults, payloads written by the default
+serializer would be read as empty.
+
+```csharp
+builder.Services.AddSingleton<IJobPayloadSerializer>(
+    new JsonJobPayloadSerializer(PayloadContext.Default.Options));
+
+[JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]   // same JSON as the default serializer
+[JsonSerializable(typeof(SendEmail))]
+internal partial class PayloadContext : JsonSerializerContext;
+```
+
 ## Observability
 
 Implement `IJobEventSink` to forward events to your telemetry, or call `AddJobManagementLogging()` to log them.
@@ -156,6 +172,7 @@ Implement `IJobEventSink` to forward events to your telemetry, or call `AddJobMa
 
 ## Limitations
 
+- .NET Framework and .NET Standard 2.0 are not supported: `IJobStore` uses default interface methods.
 - No recurring (cron) jobs; enqueue the next run from the handler or use a scheduler in front.
 - No database provider is included. The in-memory store loses its jobs on restart and works in one process only.
 

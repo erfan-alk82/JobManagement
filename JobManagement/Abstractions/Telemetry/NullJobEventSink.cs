@@ -8,7 +8,7 @@ namespace JobManagement.Abstractions.Telemetry;
 public sealed class NullJobEventSink : IJobEventSink
 {
     /// <inheritdoc />
-    public void Emit(JobId jobId, string eventName, DateTimeOffset utcTimestamp, string details = null)
+    public void Emit(JobId jobId, string eventName, DateTimeOffset utcTimestamp, string? details = null)
     {
         // intentionally no-op
     }

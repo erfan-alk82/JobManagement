@@ -1,9 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+    <!-- Older SDKs cannot build net11.0. The package is always built with the .NET 11 SDK, see EnsureAllFrameworks. -->
+    <TargetFrameworks Condition="$([MSBuild]::VersionGreaterThanOrEquals($(NETCoreSdkVersion), 11.0))">$(TargetFrameworks);net11.0</TargetFrameworks>
+    <LangVersion>14.0</LangVersion>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>disable</Nullable>
+    <Nullable>enable</Nullable>
+    <IsAotCompatible>true</IsAotCompatible>
     <NoWarn>$(NoWarn);SA1611;SA1629;1570;1572;1573;1591</NoWarn>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
@@ -13,13 +17,13 @@
     <PackageId>JobManagement</PackageId>
     <Title>JobManagement</Title>
     <Authors>Erfan Alikhani</Authors>
-    <Copyright>Copyright 2026 Erfan Alikhani</Copyright>
-    <Description>Lightweight, database-agnostic background jobs for .NET: priorities, scheduling, retries with backoff, dead-lettering, leases with crash recovery, cancellation and pause/resume. Bring your own storage by implementing one interface, or start with the in-memory store.</Description>
-    <PackageTags>jobs;background-jobs;job-queue;scheduler;worker;queue;retry;hosted-service;dotnet</PackageTags>
+    <Copyright>Copyright (c) 2026 Erfan Alikhani</Copyright>
+    <Description>Lightweight, storage-agnostic background jobs for .NET 8, 9, 10 and 11. Priorities, delayed jobs, retries with exponential backoff, dead-lettering, crash recovery, timeouts, cancellation, pause/resume and parallel workers. Keep jobs in the database you already use by implementing one interface, or start with the included in-memory store.</Description>
+    <PackageTags>background-jobs jobs job-queue job-scheduler background-worker task-queue queue worker scheduling retry backoff dead-letter hosted-service dependency-injection aot</PackageTags>
     <PackageProjectUrl>https://github.com/erfan-alk82/JobManagement</PackageProjectUrl>
     <PackageReleaseNotes>https://github.com/erfan-alk82/JobManagement/releases</PackageReleaseNotes>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
-    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageReadmeFile>PACKAGE.md</PackageReadmeFile>
     <PackageIcon>icon.png</PackageIcon>
     <RepositoryUrl>https://github.com/erfan-alk82/JobManagement</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
@@ -28,19 +32,26 @@
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
     <EnablePackageValidation>true</EnablePackageValidation>
+    <!-- Packing fails when the API breaks users of this version. Raise it after each major release. -->
+    <PackageValidationBaselineVersion>1.0.0</PackageValidationBaselineVersion>
     <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
   </PropertyGroup>
 
   <ItemGroup>
-    <None Include="..\README.md" Pack="true" PackagePath="\" />
+    <None Include="PACKAGE.md" Pack="true" PackagePath="\" />
     <None Include="..\LICENSE" Pack="true" PackagePath="\" />
     <None Include="..\assets\icon.png" Pack="true" PackagePath="\" />
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.3" />
-    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.3" />
+    <!-- The lowest version that matches each framework, so that the package never forces an upgrade on its users. -->
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="$([MSBuild]::GetTargetFrameworkVersion($(TargetFramework))).0" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="$([MSBuild]::GetTargetFrameworkVersion($(TargetFramework))).0" />
     <PackageReference Include="Nerdbank.GitVersioning" Version="3.10.94" PrivateAssets="all" />
   </ItemGroup>
+
+  <Target Name="EnsureAllFrameworks" BeforeTargets="GenerateNuspec" Condition="'$(GITHUB_ACTIONS)' == 'true'">
+    <Error Condition="!$(TargetFrameworks.Contains('net11.0'))" Text="The package must be built with the .NET 11 SDK or later, otherwise net11.0 is missing." />
+  </Target>
 
 </Project>

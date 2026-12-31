@@ -21,7 +21,7 @@ public sealed record DequeueJobRequest
     ///     Gets the optional filter by statuses. If null, every job that is ready to run
     ///     qualifies; see <see cref="IJobStore.DequeueAsync" />.
     /// </summary>
-    public IReadOnlyCollection<JobStatus> Statuses { get; init; }
+    public IReadOnlyCollection<JobStatus>? Statuses { get; init; }
 
     /// <summary>
     ///     Gets the maximum number of jobs to scan internally (store-specific optimization hint).

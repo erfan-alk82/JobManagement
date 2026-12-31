@@ -20,14 +20,14 @@ public abstract class JobHandler<TPayload>(IJobPayloadSerializer serializer) : I
     public Task<JobExecutionResult> HandleAsync(Job job, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(job);
-        var payload = _serializer.Deserialize<TPayload>(job.Definition.Payload.Body);
-        return HandleAsync(payload, job, cancellationToken);
+        TPayload? payload = _serializer.Deserialize<TPayload>(job.Definition.Payload.Body);
+        return HandleAsync(payload!, job, cancellationToken);
     }
 
     /// <summary>
     ///     Executes the job.
     /// </summary>
-    /// <param name="payload">Deserialized payload body.</param>
+    /// <param name="payload">Deserialized payload body; null if the serializer returns null, for example for a <c>null</c> body.</param>
     /// <param name="job">Job snapshot to execute.</param>
     /// <param name="cancellationToken">
     ///     Signalled when the attempt times out, the job is cancelled, or the host shuts down.

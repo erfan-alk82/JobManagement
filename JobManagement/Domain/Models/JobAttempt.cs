@@ -30,12 +30,12 @@ public sealed record JobAttempt
     /// <summary>
     ///     Gets optional error summary for a failed attempt.
     /// </summary>
-    public string Error { get; init; }
+    public string? Error { get; init; }
 
     /// <summary>
     ///     Gets optional error details (stack trace, etc).
     /// </summary>
-    public string ErrorDetails { get; init; }
+    public string? ErrorDetails { get; init; }
 
     /// <summary>
     ///     Creates a started attempt instance.
@@ -69,7 +69,7 @@ public sealed record JobAttempt
     ///     Marks the attempt as failed.
     /// </summary>
     /// <returns>The failed attempt.</returns>
-    public JobAttempt Fail(DateTimeOffset finishedAtUtc, string error, string errorDetails = null)
+    public JobAttempt Fail(DateTimeOffset finishedAtUtc, string error, string? errorDetails = null)
     {
         return this with
         {

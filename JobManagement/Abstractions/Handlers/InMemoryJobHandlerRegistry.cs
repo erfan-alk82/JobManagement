@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace JobManagement.Abstractions.Handlers;
 
 /// <summary>
@@ -34,7 +36,7 @@ public sealed class InMemoryJobHandlerRegistry : IJobHandlerRegistry
     public IReadOnlyCollection<IJobHandler> Handlers => _handlers.Values;
 
     /// <inheritdoc />
-    public bool TryResolve(string type, out IJobHandler handler)
+    public bool TryResolve(string type, [NotNullWhen(true)] out IJobHandler? handler)
     {
         handler = null;
         return !string.IsNullOrWhiteSpace(type) && _handlers.TryGetValue(type.Trim(), out handler);

@@ -35,7 +35,7 @@ public sealed record JobState
     /// <summary>
     ///     Gets or sets the optional correlation id from the caller (e.g., request id / trace id).
     /// </summary>
-    public string CorrelationId { get; set; }
+    public string? CorrelationId { get; set; }
 
     /// <summary>
     ///     Gets or sets the optional arbitrary tags/labels for searching.
@@ -51,5 +51,5 @@ public sealed record JobState
     /// <summary>
     ///     Gets the last attempt, or null if the job never ran.
     /// </summary>
-    public JobAttempt LastAttempt => Attempts.Count == 0 ? null : Attempts[^1];
+    public JobAttempt? LastAttempt => Attempts.Count == 0 ? null : Attempts[^1];
 }

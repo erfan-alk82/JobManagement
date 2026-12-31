@@ -31,7 +31,7 @@ public sealed record EnqueueJobRequest
     /// <summary>
     ///     Gets the optional retry policy (default: <see cref="RetryPolicy.Default" />).
     /// </summary>
-    public RetryPolicy RetryPolicy { get; init; } = RetryPolicy.Default;
+    public RetryPolicy? RetryPolicy { get; init; } = RetryPolicy.Default;
 
     /// <summary>
     ///     Gets the optional job run time in UTC (null means now/queued).
@@ -46,15 +46,15 @@ public sealed record EnqueueJobRequest
     /// <summary>
     ///     Gets the optional correlation id for tracing.
     /// </summary>
-    public string CorrelationId { get; init; }
+    public string? CorrelationId { get; init; }
 
     /// <summary>
     ///     Gets the optional tags for indexing/searching in the host application.
     /// </summary>
-    public IReadOnlyDictionary<string, string> Tags { get; init; }
+    public IReadOnlyDictionary<string, string>? Tags { get; init; }
 
     /// <summary>
     ///     Gets the optional human-friendly name.
     /// </summary>
-    public string DisplayName { get; init; }
+    public string? DisplayName { get; init; }
 }
