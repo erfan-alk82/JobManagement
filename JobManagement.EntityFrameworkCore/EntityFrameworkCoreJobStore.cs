@@ -240,11 +240,8 @@ internal sealed class EntityFrameworkCoreJobStore<TContext>(IServiceScopeFactory
     private static TContext GetContext(AsyncServiceScope scope)
     {
         TContext context = scope.ServiceProvider.GetRequiredService<TContext>();
-        return context.Model.FindEntityType(typeof(JobRecord)) is null
-            ? throw new InvalidOperationException(
-                $"The job table is missing from the model of {typeof(TContext).Name}. Call " +
-                $"modelBuilder.{nameof(ModelBuilderExtensions.AddJobManagement)}() in its OnModelCreating method.")
-            : context;
+        JobTable.EnsureMapped(context);
+        return context;
     }
 
     private static IQueryable<JobRecord> Jobs(TContext context)

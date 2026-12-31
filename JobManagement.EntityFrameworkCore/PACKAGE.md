@@ -8,6 +8,7 @@ background jobs in your PostgreSQL or SQL Server database, next to your own tabl
 ## Features
 
 - **Survives restarts**: jobs, their attempts and their results are rows in your database.
+- **Same transaction**: `jobs.EnqueueOnSave(db, payload)` stores a job together with your own changes, or not at all.
 - **Several workers**: any number of processes share the jobs, and no two of them get the same one.
 - **Crash recovery**: the jobs of a worker that died are picked up by the others.
 - **Your context**: uses the `DbContext`, connection and migrations your application already has.

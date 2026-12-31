@@ -8,7 +8,18 @@ internal sealed class TestContext(DbContextOptions<TestContext> options) : DbCon
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.AddJobManagement();
+        modelBuilder.Entity<Order>().HasIndex(o => o.Number).IsUnique();
     }
+}
+
+/// <summary>
+///     Data of the application. The database generates the id.
+/// </summary>
+internal sealed class Order
+{
+    public int Id { get; set; }
+
+    public Guid Number { get; set; } = Guid.NewGuid();
 }
 
 /// <summary>

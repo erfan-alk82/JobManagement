@@ -11,6 +11,7 @@ using JobManagement.Domain.Requests;
 using JobManagement.Domain.ValueObjects;
 using JobManagement.EntityFrameworkCore.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using System.Collections.Concurrent;
@@ -162,6 +163,124 @@ public abstract class DatabaseJobStoreTests(DatabaseFixture database) : JobStore
         }
     }
 
+    [Fact]
+    public async Task AJobEnqueuedOnSaveShouldAppearWhenTheTransactionIsCommitted()
+    {
+        IJobStore worker = CreateStore(Clock);
+        using IServiceScope request = CreateShop().CreateScope();
+        TestContext db = request.ServiceProvider.GetRequiredService<TestContext>();
+        IJobClient jobs = request.ServiceProvider.GetRequiredService<IJobClient>();
+        var order = new Order();
+        Job other = NewJob();
+        await worker.CreateAsync(other);
+
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync();
+        db.Add(order);
+        await db.SaveChangesAsync();
+        JobId id = jobs.EnqueueOnSave(db, new Ship(order.Id), new EnqueueOptions { CorrelationId = "order" });
+        await db.SaveChangesAsync();
+
+        // Workers must neither see the job nor wait for the transaction, and go on with other jobs.
+        var dequeue = new DequeueJobRequest { WorkerId = "w" };
+        (await worker.DequeueAsync(dequeue).WaitAsync(TimeSpan.FromSeconds(10))).Job.Id.Should().Be(other.Id);
+        (await worker.DequeueAsync(dequeue).WaitAsync(TimeSpan.FromSeconds(10))).Found.Should().BeFalse();
+        await transaction.CommitAsync();
+        DequeueJobResult taken = await worker.DequeueAsync(dequeue);
+
+        taken.Job.Id.Should().Be(id);
+        taken.Job.Definition.Payload.Should().BeEquivalentTo(new JobPayload("Ship", $"{{\"orderId\":{order.Id}}}"));
+        taken.Job.State.CorrelationId.Should().Be("order");
+    }
+
+    [Fact]
+    public async Task AJobEnqueuedOnSaveShouldDisappearWithARollback()
+    {
+        using IServiceScope request = CreateShop().CreateScope();
+        TestContext db = request.ServiceProvider.GetRequiredService<TestContext>();
+        IJobClient jobs = request.ServiceProvider.GetRequiredService<IJobClient>();
+
+        await using (IDbContextTransaction transaction = await db.Database.BeginTransactionAsync())
+        {
+            jobs.EnqueueOnSave(db, new Ship(1));
+            await db.SaveChangesAsync();
+            await transaction.RollbackAsync();
+        }
+
+        (await CreateStore(Clock).QueryAsync(new JobQuery())).Items.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AJobEnqueuedOnSaveShouldNotSurviveAFailedSave()
+    {
+        ServiceProvider shop = CreateShop();
+        IJobClient jobs = shop.GetRequiredService<IJobClient>();
+        var number = Guid.NewGuid();
+
+        await SaveOrderAsync();
+        await FluentActions.Awaiting(SaveOrderAsync).Should().ThrowAsync<DbUpdateException>("the number is taken");
+
+        (await CreateStore(Clock).QueryAsync(new JobQuery())).Items.Should().ContainSingle();
+
+        async Task SaveOrderAsync()
+        {
+            using IServiceScope request = shop.CreateScope();
+            TestContext db = request.ServiceProvider.GetRequiredService<TestContext>();
+            db.Add(new Order { Number = number });
+            jobs.EnqueueOnSave(db, new Ship(1));
+            await db.SaveChangesAsync();
+        }
+    }
+
+    /// <summary>
+    ///     The pattern in docs/entity-framework-core.md. Without clearing the context, the job of the failed attempt
+    ///     would still be pending and be saved by the next one.
+    /// </summary>
+    [Fact]
+    public async Task ARetriedTransactionShouldEnqueueOneJob()
+    {
+        using IServiceScope request = CreateShop(retryOnFailure: true).CreateScope();
+        TestContext db = request.ServiceProvider.GetRequiredService<TestContext>();
+        IJobClient jobs = request.ServiceProvider.GetRequiredService<IJobClient>();
+        int attempts = 0;
+
+        await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            db.ChangeTracker.Clear();
+            await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync();
+            var order = new Order();
+            db.Add(order);
+            await db.SaveChangesAsync();
+            jobs.EnqueueOnSave(db, new Ship(order.Id));
+            if (++attempts == 1)
+            {
+                throw new TimeoutException("Both providers retry after this exception.");
+            }
+
+            await db.SaveChangesAsync();
+            await transaction.CommitAsync();
+        });
+
+        attempts.Should().Be(2);
+        (await CreateStore(Clock).QueryAsync(new JobQuery())).Items.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task EnqueueOnSaveShouldSupportNamesAndConventionsOfTheApplication()
+    {
+        ServiceProvider application = database.CreateApplication(services => services
+            .AddSingleton<IClock>(Clock)
+            .AddDbContext<OpinionatedContext>(o => database.Configure(o, nameof(OpinionatedContext)))
+            .AddJobManagement()
+            .AddEntityFrameworkCoreJobStore<OpinionatedContext>());
+        using IServiceScope request = application.CreateScope();
+        OpinionatedContext db = request.ServiceProvider.GetRequiredService<OpinionatedContext>();
+
+        JobId id = request.ServiceProvider.GetRequiredService<IJobClient>().EnqueueOnSave(db, new Ship(1));
+        await db.SaveChangesAsync();
+
+        (await application.GetRequiredService<IJobStore>().GetAsync(id)).State.Status.Should().Be(JobStatus.Queued);
+    }
+
     protected override IJobStore CreateStore(IClock clock)
     {
         return database.CreateStore<TestContext>(clock);
@@ -194,6 +313,15 @@ public abstract class DatabaseJobStoreTests(DatabaseFixture database) : JobStore
             .Should().Contain(j => j.Id == job.Id);
     }
 
+    private ServiceProvider CreateShop(bool retryOnFailure = false)
+    {
+        return database.CreateApplication(services => services
+            .AddSingleton<IClock>(Clock)
+            .AddDbContext<TestContext>(o => database.Configure(o, nameof(TestContext), retryOnFailure))
+            .AddJobManagement()
+            .AddEntityFrameworkCoreJobStore<TestContext>());
+    }
+
     private IEnumerable<IHostedService> CreateRecurringApplication(ConcurrentQueue<JobId> runs)
     {
         return database.CreateApplication(services => services
@@ -223,6 +351,8 @@ public abstract class DatabaseJobStoreTests(DatabaseFixture database) : JobStore
     }
 
     private sealed record Tick(string Text);
+
+    private sealed record Ship(int OrderId);
 
     /// <summary>
     ///     Uses the context of the application, which is a scoped service.
@@ -261,6 +391,20 @@ public sealed class PostgreSqlJobStoreTests(PostgreSqlFixture database)
 public sealed class SqlServerJobStoreTests(SqlServerFixture database)
     : DatabaseJobStoreTests(database), IClassFixture<SqlServerFixture>
 {
+    [Fact]
+    public async Task OpenTransactionsShouldNotBlockWorkersWithoutRowVersioning()
+    {
+        await database.SetRowVersioningAsync(enabled: false);
+        try
+        {
+            await AJobEnqueuedOnSaveShouldAppearWhenTheTransactionIsCommitted();
+        }
+        finally
+        {
+            await database.SetRowVersioningAsync(enabled: true);
+        }
+    }
+
     /// <summary>
     ///     Databases made by Entity Framework Core use row versioning, older ones often do not. Readers and writers
     ///     then block each other, which must not end in deadlocks.
