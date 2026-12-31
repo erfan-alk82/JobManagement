@@ -3,7 +3,7 @@
 Notable changes for users of the package. Every published version also has a
 [GitHub release](https://github.com/erfan-alk82/JobManagement/releases) with its commits.
 
-## Unreleased
+## 1.2.0
 
 ### Added
 
